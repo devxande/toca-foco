@@ -1,0 +1,1152 @@
+import * as THREE from '../node_modules/three/build/three.module.js';
+import {
+  createToonGradientMap,
+  createWoodFloorTexture,
+  createWallpaperTexture,
+  createWainscotTexture,
+  createRugTexture,
+  createQuiltTexture,
+  createSofaTexture,
+  createPosterTexture,
+  createLaptopScreenTexture,
+} from './textures3d.js';
+
+export function resolveAutoMood3D(date = new Date()) {
+  const h = date.getHours();
+  if (h >= 6 && h <= 15) return 'morning';
+  if (h >= 16 && h <= 18) return 'sunset';
+  return 'night';
+}
+
+const MOOD_CONFIGS = {
+  morning: {
+    bg: 0xf4e4a9,
+    outline: 0x2a1a14,
+    sky: 0x99d4f7,
+    celestial: 0xfff0a3,
+    hemiSky: 0xfff8e8,
+    hemiGround: 0xa1765c,
+    hemiInt: 1.12,
+    sunColor: 0xffecc4,
+    sunInt: 2.15,
+    sunPos: [-9.5, 7.6, -0.8],
+    fillColor: 0xd0ebff,
+    fillInt: 0.48,
+    lampInt: 0.0,
+    laptopInt: 0.15,
+    fairyEmissive: 0.0,
+    lampEmissive: 0.1,
+    lanternEmissive: 0.0,
+    sunbeamColor: 0xfff0be,
+    sunbeamOpacity: 0.085,
+    rain: false,
+  },
+  sunset: {
+    bg: 0xd9947e,
+    outline: 0x261416,
+    sky: 0xe67c73,
+    celestial: 0xffcf70,
+    hemiSky: 0xffcaa3,
+    hemiGround: 0x633b4a,
+    hemiInt: 0.9,
+    sunColor: 0xff9f5c,
+    sunInt: 2.2,
+    sunPos: [-10.5, 5.1, -1.0],
+    fillColor: 0xa67ec2,
+    fillInt: 0.42,
+    lampInt: 2.3,
+    laptopInt: 0.65,
+    fairyEmissive: 1.15,
+    lampEmissive: 1.4,
+    lanternEmissive: 1.2,
+    sunbeamColor: 0xffae73,
+    sunbeamOpacity: 0.095,
+    rain: false,
+  },
+  night: {
+    bg: 0x171529,
+    outline: 0x0e0a16,
+    sky: 0x19234a,
+    celestial: 0xfff2c7,
+    hemiSky: 0x586ab0,
+    hemiGround: 0x211730,
+    hemiInt: 0.66,
+    sunColor: 0x7d99ed,
+    sunInt: 0.88,
+    sunPos: [-9.0, 7.0, -0.8],
+    fillColor: 0x4b558c,
+    fillInt: 0.34,
+    lampInt: 3.5,
+    laptopInt: 1.3,
+    fairyEmissive: 1.65,
+    lampEmissive: 2.0,
+    lanternEmissive: 1.7,
+    sunbeamColor: 0x9cb4ff,
+    sunbeamOpacity: 0.0,
+    rain: false,
+  },
+  rainy: {
+    bg: 0x1b2636,
+    outline: 0x0e131c,
+    sky: 0x2b3e54,
+    celestial: 0x9bb5cf,
+    hemiSky: 0x6883a3,
+    hemiGround: 0x1f202e,
+    hemiInt: 0.7,
+    sunColor: 0x8caed1,
+    sunInt: 0.68,
+    sunPos: [-8.5, 7.5, -0.8],
+    fillColor: 0x526c8a,
+    fillInt: 0.38,
+    lampInt: 3.6,
+    laptopInt: 1.3,
+    fairyEmissive: 1.55,
+    lampEmissive: 2.0,
+    lanternEmissive: 1.65,
+    sunbeamColor: 0x8caed1,
+    sunbeamOpacity: 0.0,
+    rain: true,
+  },
+};
+
+const OUTLINE_VERTEX_SHADER = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+/**
+ * Delicate 1px sel-out pixel-art contour shader:
+ * - Outer silhouette: crisp 1px dark warm-espresso rim strictly on foreground perimeter
+ * - Overlapping meshes: 1-sided closer-pixel sel-out tint (never thick 2px black bands)
+ * - Interior creases: 2-neighbor (Down + Left) check with warm highlight on convex top rims
+ */
+const OUTLINE_FRAGMENT_SHADER = `
+  uniform sampler2D tColor;
+  uniform sampler2D tDepth;
+  uniform sampler2D tNormal;
+  uniform vec2 uResolution;
+  uniform vec3 uOutlineColor;
+  uniform vec3 uBgColor;
+
+  varying vec2 vUv;
+
+  void main() {
+    vec2 texel = 1.0 / uResolution;
+    float d0 = texture2D(tDepth, vUv).r;
+    vec4 base = texture2D(tColor, vUv);
+
+    if (d0 >= 0.9999) {
+      vec2 centered = vUv - 0.5;
+      float vig = 1.0 - dot(centered, centered) * 0.16;
+      vec3 bgOut = mix(uBgColor * vig, base.rgb, clamp(base.a, 0.0, 1.0));
+      gl_FragColor = vec4(bgOut, 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
+
+    float dU = texture2D(tDepth, vUv + vec2(0.0, texel.y)).r;
+    float dD = texture2D(tDepth, vUv - vec2(0.0, texel.y)).r;
+    float dL = texture2D(tDepth, vUv - vec2(texel.x, 0.0)).r;
+    float dR = texture2D(tDepth, vUv + vec2(texel.x, 0.0)).r;
+
+    bool outerSilhouette = (dU >= 0.999) || (dD >= 0.999) || (dL >= 0.999) || (dR >= 0.999);
+    if (outerSilhouette) {
+      vec3 rimCol = mix(base.rgb * 0.28, uOutlineColor, 0.72);
+      gl_FragColor = vec4(rimCol, 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
+
+    // One-sided depth jump: only the closer foreground pixel gets the 1px sel-out contour
+    float fgJump = max(max(dU - d0, dD - d0), max(dL - d0, dR - d0));
+    if (fgJump > 0.011) {
+      vec3 selOut = mix(base.rgb * 0.45, uOutlineColor, 0.42);
+      gl_FragColor = vec4(selOut, 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
+
+    // Two-neighbor (Down & Left) interior crease detection -> strictly 1px wide
+    vec3 n0 = texture2D(tNormal, vUv).rgb * 2.0 - 1.0;
+    vec3 nD = texture2D(tNormal, vUv - vec2(0.0, texel.y)).rgb * 2.0 - 1.0;
+    vec3 nL = texture2D(tNormal, vUv - vec2(texel.x, 0.0)).rgb * 2.0 - 1.0;
+
+    bool validD = abs(dD - d0) < 0.011;
+    bool validL = abs(dL - d0) < 0.011;
+
+    float creaseD = validD ? length(n0 - nD) : 0.0;
+    float creaseL = validL ? length(n0 - nL) : 0.0;
+    float normalCrease = max(creaseD, creaseL);
+
+    vec3 finalRgb = base.rgb;
+    if (normalCrease > 0.58) {
+      bool convexTopEdge = (n0.y > 0.55) && ((validD && nD.y < 0.45) || (validL && nL.y < 0.45));
+      if (convexTopEdge) {
+        finalRgb = min(base.rgb * 1.15 + vec3(0.022, 0.018, 0.012), vec3(1.0));
+      } else {
+        finalRgb = mix(base.rgb * 0.74, uOutlineColor, 0.18);
+      }
+    }
+
+    gl_FragColor = vec4(finalRgb, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+export class RoomScene3D {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.moodSetting = 'auto';
+    this.pixelMode = true;
+    this.audioPlaying = false;
+    this.displayWidth = 640;
+    this.displayHeight = 360;
+
+    this.targetYaw = 0;
+    this.targetPitch = 0;
+    this.currentYaw = 0;
+    this.currentPitch = 0;
+    this.parallaxX = 0;
+    this.parallaxY = 0;
+
+    this.initRenderer();
+    this.initScene();
+    this.initPostPass();
+    this.buildDiorama();
+    this.applyMoodConfig();
+  }
+
+  initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'low-power',
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setPixelRatio(1);
+  }
+
+  initScene() {
+    this.scene = new THREE.Scene();
+
+    const aspect = 16 / 9;
+    this.frustumSize = 6.9;
+    this.camera = new THREE.OrthographicCamera(
+      (-this.frustumSize * aspect) / 2,
+      (this.frustumSize * aspect) / 2,
+      this.frustumSize / 2,
+      -this.frustumSize / 2,
+      0.1,
+      40
+    );
+    this.lookTarget = new THREE.Vector3(0, 1.48, 0);
+    this.updateCameraTransform();
+
+    this.hemiLight = new THREE.HemisphereLight(0xfff8e8, 0xa1765c, 1.1);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffecc4, 2.15);
+    this.sunLight.position.set(-9.5, 7.6, -0.8);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 26;
+    this.sunLight.shadow.camera.left = -5.2;
+    this.sunLight.shadow.camera.right = 5.2;
+    this.sunLight.shadow.camera.top = 5.2;
+    this.sunLight.shadow.camera.bottom = -5.2;
+    this.sunLight.shadow.bias = -0.0008;
+    this.scene.add(this.sunLight);
+
+    this.fillLight = new THREE.DirectionalLight(0xd0ebff, 0.45);
+    this.fillLight.position.set(7, 6, 8);
+    this.scene.add(this.fillLight);
+
+    this.lampLight = new THREE.PointLight(0xffb85c, 0, 5.5, 1.5);
+    this.lampLight.position.set(2.14, 1.58, -2.22);
+    this.scene.add(this.lampLight);
+
+    this.laptopLight = new THREE.PointLight(0x63e8ff, 0.2, 2.5, 1.8);
+    this.laptopLight.position.set(1.14, 1.38, -2.05);
+    this.scene.add(this.laptopLight);
+  }
+
+  initPostPass() {
+    this.normalMaterial = new THREE.MeshNormalMaterial();
+
+    const makeTarget = (w, h, withDepth) => {
+      const rt = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        generateMipmaps: false,
+      });
+      if (withDepth) {
+        rt.depthTexture = new THREE.DepthTexture(w, h);
+        rt.depthTexture.format = THREE.DepthFormat;
+        rt.depthTexture.type = THREE.UnsignedIntType;
+      }
+      return rt;
+    };
+
+    const { w, h } = this.getRenderResolution();
+    this.colorTarget = makeTarget(w, h, true);
+    this.normalTarget = makeTarget(w, h, false);
+
+    this.postScene = new THREE.Scene();
+    this.postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.postUniforms = {
+      tColor: { value: this.colorTarget.texture },
+      tDepth: { value: this.colorTarget.depthTexture },
+      tNormal: { value: this.normalTarget.texture },
+      uResolution: { value: new THREE.Vector2(w, h) },
+      uOutlineColor: { value: new THREE.Color(0x2a1a14) },
+      uBgColor: { value: new THREE.Color(0xf4e4a9) },
+    };
+
+    const quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: this.postUniforms,
+        vertexShader: OUTLINE_VERTEX_SHADER,
+        fragmentShader: OUTLINE_FRAGMENT_SHADER,
+        depthWrite: false,
+        depthTest: false,
+      })
+    );
+    this.postScene.add(quad);
+    this.renderer.setSize(w, h, false);
+  }
+
+  getRenderResolution() {
+    if (this.pixelMode) {
+      return { w: 320, h: 180 };
+    }
+    return {
+      w: Math.max(320, Math.round(this.displayWidth)),
+      h: Math.max(180, Math.round(this.displayHeight)),
+    };
+  }
+
+  resizeTargets() {
+    const { w, h } = this.getRenderResolution();
+    this.colorTarget.setSize(w, h);
+    this.normalTarget.setSize(w, h);
+    this.postUniforms.uResolution.value.set(w, h);
+    this.renderer.setSize(w, h, false);
+
+    const aspect = w / h;
+    this.camera.left = (-this.frustumSize * aspect) / 2;
+    this.camera.right = (this.frustumSize * aspect) / 2;
+    this.camera.top = this.frustumSize / 2;
+    this.camera.bottom = -this.frustumSize / 2;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setSize(w, h) {
+    this.displayWidth = w;
+    this.displayHeight = h;
+    if (!this.pixelMode) {
+      this.resizeTargets();
+    }
+  }
+
+  setPixelMode(enabled) {
+    this.pixelMode = Boolean(enabled);
+    this.resizeTargets();
+  }
+
+  setMood(mood) {
+    this.moodSetting = mood;
+    this.applyMoodConfig();
+  }
+
+  setAudioPlaying(playing) {
+    this.audioPlaying = Boolean(playing);
+  }
+
+  setParallax(nx, ny) {
+    this.parallaxX = THREE.MathUtils.clamp(nx, -1, 1);
+    this.parallaxY = THREE.MathUtils.clamp(ny, -1, 1);
+  }
+
+  addOrbit(dx, dy) {
+    this.targetYaw = THREE.MathUtils.clamp(this.targetYaw - dx * 0.008, -0.52, 0.52);
+    this.targetPitch = THREE.MathUtils.clamp(this.targetPitch + dy * 0.005, -0.22, 0.22);
+  }
+
+  resetOrbit() {
+    this.targetYaw = 0;
+    this.targetPitch = 0;
+  }
+
+  getActiveMoodKey() {
+    if (this.moodSetting === 'auto') {
+      return resolveAutoMood3D(new Date());
+    }
+    return MOOD_CONFIGS[this.moodSetting] ? this.moodSetting : 'night';
+  }
+
+  toonMat(opts) {
+    return new THREE.MeshToonMaterial({
+      gradientMap: this.gradMap,
+      ...opts,
+    });
+  }
+
+  addBox(parent, w, h, d, mat, x, y, z, shadow = true) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  buildDiorama() {
+    this.gradMap = createToonGradientMap();
+    this.roomGroup = new THREE.Group();
+    this.scene.add(this.roomGroup);
+
+    // Floating void shadow receiver beneath diorama (hidden during normal pass)
+    this.shadowFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.ShadowMaterial({ color: 0x1a0f0c, opacity: 0.22, depthWrite: false })
+    );
+    this.shadowFloor.rotation.x = -Math.PI / 2;
+    this.shadowFloor.position.set(1.1, -0.5, 0.4);
+    this.shadowFloor.receiveShadow = true;
+    this.scene.add(this.shadowFloor);
+
+    const floorTex = createWoodFloorTexture();
+    const wallTex = createWallpaperTexture();
+    const wainscotTex = createWainscotTexture();
+    const rugTex = createRugTexture();
+    const quiltTex = createQuiltTexture();
+    const sofaTex = createSofaTexture();
+    const posterTex = createPosterTexture();
+    const laptopTex = createLaptopScreenTexture();
+
+    const shellMat = this.toonMat({ color: 0x3b241c });
+    const trimMat = this.toonMat({ color: 0x5c3726 });
+    const woodMidMat = this.toonMat({ color: 0x9e633b });
+    const woodLightMat = this.toonMat({ color: 0xc48858 });
+    const brassMat = this.toonMat({ color: 0xebc063 });
+    const floorMat = this.toonMat({ map: floorTex });
+    const wallMat = this.toonMat({ map: wallTex });
+    const wainscotMat = this.toonMat({ map: wainscotTex });
+
+    // 1. Base & Cutaway Shell
+    this.addBox(this.roomGroup, 6.4, 0.34, 6.4, shellMat, 0, -0.17, 0);
+    this.addBox(this.roomGroup, 6.0, 0.04, 6.0, floorMat, 0.1, 0.02, 0.1);
+
+    // 2. Right Back Wall (z = -3.0)
+    this.addBox(this.roomGroup, 6.4, 3.65, 0.24, shellMat, 0, 1.825, -3.08);
+    this.addBox(this.roomGroup, 6.0, 1.05, 0.06, wainscotMat, 0.1, 0.54, -2.93);
+    this.addBox(this.roomGroup, 6.0, 0.07, 0.09, trimMat, 0.1, 1.08, -2.92);
+    this.addBox(this.roomGroup, 6.0, 2.48, 0.04, wallMat, 0.1, 2.34, -2.94);
+
+    // 3. Left Back Wall (x = -3.0) with real 3D Window Cutout
+    this.addBox(this.roomGroup, 0.24, 0.95, 6.4, shellMat, -3.08, 0.475, 0);
+    this.addBox(this.roomGroup, 0.24, 0.8, 6.4, shellMat, -3.08, 3.25, 0);
+    this.addBox(this.roomGroup, 0.24, 1.9, 1.65, shellMat, -3.08, 1.9, -2.375);
+    this.addBox(this.roomGroup, 0.24, 1.9, 1.85, shellMat, -3.08, 1.9, 2.275);
+
+    this.addBox(this.roomGroup, 0.06, 0.95, 6.0, wainscotMat, -2.93, 0.49, 0.1);
+    this.addBox(this.roomGroup, 0.09, 0.07, 1.5, trimMat, -2.92, 0.96, -2.2);
+    this.addBox(this.roomGroup, 0.09, 0.07, 1.75, trimMat, -2.92, 0.96, 2.22);
+    this.addBox(this.roomGroup, 0.04, 0.72, 6.0, wallMat, -2.94, 3.21, 0.1);
+    this.addBox(this.roomGroup, 0.04, 1.9, 1.42, wallMat, -2.94, 1.9, -2.23);
+    this.addBox(this.roomGroup, 0.04, 1.9, 1.68, wallMat, -2.94, 1.9, 2.21);
+
+    // Window frame, mullions, sill & sheer curtains
+    this.addBox(this.roomGroup, 0.34, 0.1, 3.1, woodMidMat, -2.96, 0.96, -0.1);
+    this.addBox(this.roomGroup, 0.28, 0.09, 3.05, woodMidMat, -2.98, 2.84, -0.1);
+    this.addBox(this.roomGroup, 0.28, 1.9, 0.09, woodMidMat, -2.98, 1.9, -1.55);
+    this.addBox(this.roomGroup, 0.28, 1.9, 0.09, woodMidMat, -2.98, 1.9, 1.35);
+    this.addBox(this.roomGroup, 0.1, 1.88, 0.07, trimMat, -2.98, 1.9, -0.1);
+    this.addBox(this.roomGroup, 0.1, 0.06, 2.86, trimMat, -2.98, 1.95, -0.1);
+
+    const curtainMat = this.toonMat({ color: 0xf2e6d5 });
+    this.addBox(this.roomGroup, 0.14, 1.82, 0.34, curtainMat, -2.86, 1.9, -1.36);
+    this.addBox(this.roomGroup, 0.14, 1.82, 0.34, curtainMat, -2.86, 1.9, 1.16);
+
+    // Outdoor sky backdrop & celestial body
+    this.skyMat = new THREE.MeshBasicMaterial({ color: 0x99d4f7 });
+    this.skyPlane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.98, 2.98), this.skyMat);
+    this.skyPlane.position.set(-3.26, 1.9, -0.1);
+    this.skyPlane.castShadow = false;
+    this.roomGroup.add(this.skyPlane);
+
+    this.celestialMat = new THREE.MeshBasicMaterial({ color: 0xfff0a3 });
+    this.celestialMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.34), this.celestialMat);
+    this.celestialMesh.position.set(-3.21, 2.42, -0.65);
+    this.celestialMesh.castShadow = false;
+    this.roomGroup.add(this.celestialMesh);
+
+    // 3D volumetric sunbeam planes angled through window (hidden during normal pass)
+    this.sunbeamGroup = new THREE.Group();
+    this.sunbeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0be,
+      transparent: true,
+      opacity: 0.085,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beam1 = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 1.65), this.sunbeamMat);
+    beam1.position.set(-1.35, 1.12, -0.75);
+    beam1.rotation.set(-0.35, 0.12, -0.55);
+    this.sunbeamGroup.add(beam1);
+    const beam2 = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 1.65), this.sunbeamMat);
+    beam2.position.set(-1.35, 1.12, 0.58);
+    beam2.rotation.set(-0.35, 0.12, -0.55);
+    this.sunbeamGroup.add(beam2);
+    this.roomGroup.add(this.sunbeamGroup);
+
+    // 3D Rain streaks outside the window (transparent + depthWrite:false so they never get dark outlines)
+    this.rainGroup = new THREE.Group();
+    const rainMat = new THREE.MeshBasicMaterial({
+      color: 0xaad4ff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.rainDrops = [];
+    for (let i = 0; i < 16; i++) {
+      const drop = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), rainMat);
+      drop.rotation.x = 0.25;
+      drop.position.set(-3.16, 1.1 + (i % 4) * 0.45, -1.3 + ((i * 0.17) % 2.4));
+      drop.userData.baseZ = drop.position.z;
+      drop.userData.speed = 1.8 + (i % 3) * 0.45;
+      drop.userData.offset = i * 0.31;
+      this.rainGroup.add(drop);
+      this.rainDrops.push(drop);
+    }
+    this.roomGroup.add(this.rainGroup);
+
+    // 4. Center Woven Rug
+    const rugMat = this.toonMat({ map: rugTex });
+    this.addBox(this.roomGroup, 2.85, 0.03, 2.15, rugMat, 0.25, 0.045, 0.42);
+
+    // 5. Cozy Bed + Bedside Record Player Stool (front-left)
+    this.buildBed(woodMidMat, woodLightMat, trimMat, brassMat, quiltTex);
+
+    // 6. Cozy Lounge Corner: Cream Mini-Sofa & Low Coffee Table (front-right)
+    this.buildLoungeCorner(woodMidMat, woodLightMat, sofaTex);
+
+    // 7. Corner Potted Monstera
+    this.buildPlant();
+
+    // 8. Knitted Floor Puff & Plump Sleeping Tabby Cat
+    this.buildCatNook();
+
+    // 9. Study Workstation & Chibi Avatar
+    this.buildStudyArea(woodMidMat, woodLightMat, trimMat, brassMat, laptopTex);
+
+    // 10. Wall Decor: Poster, Bookshelf + Vine + Lantern, Clock, Fairy Lights
+    this.buildWallDecor(woodMidMat, trimMat, posterTex);
+  }
+
+  buildBed(woodMidMat, woodLightMat, trimMat, brassMat, quiltTex) {
+    const bed = new THREE.Group();
+    bed.position.set(-1.72, 0.04, 1.58);
+
+    this.addBox(bed, 2.08, 0.26, 1.4, woodMidMat, 0, 0.21, 0);
+    this.addBox(bed, 0.12, 0.84, 1.44, woodMidMat, -1.0, 0.44, 0);
+    this.addBox(bed, 0.14, 0.1, 1.48, woodLightMat, -1.0, 0.87, 0);
+    [[-0.94, -0.62], [-0.94, 0.62], [0.94, -0.62], [0.94, 0.62]].forEach(([lx, lz]) => {
+      this.addBox(bed, 0.12, 0.14, 0.12, woodMidMat, lx, 0.07, lz);
+    });
+
+    const sheetMat = this.toonMat({ color: 0xf4ece0 });
+    const quiltMat = this.toonMat({ map: quiltTex });
+    this.addBox(bed, 1.92, 0.2, 1.28, sheetMat, 0.02, 0.42, 0);
+    this.addBox(bed, 1.34, 0.23, 1.32, quiltMat, 0.32, 0.43, 0);
+
+    const pillowMat = this.toonMat({ color: 0xfff8ec });
+    this.addBox(bed, 0.4, 0.14, 0.5, pillowMat, -0.7, 0.58, -0.31);
+    this.addBox(bed, 0.4, 0.14, 0.5, pillowMat, -0.7, 0.58, 0.31);
+
+    // Bedside wooden stool with mini vinyl record player
+    const stoolX = 0.24;
+    const stoolZ = -1.08;
+    this.addBox(bed, 0.46, 0.06, 0.46, woodLightMat, stoolX, 0.36, stoolZ);
+    [[0.15, 0.15], [-0.15, 0.15], [0.15, -0.15], [-0.15, -0.15]].forEach(([dx, dz]) => {
+      this.addBox(bed, 0.07, 0.34, 0.07, woodMidMat, stoolX + dx, 0.17, stoolZ + dz);
+    });
+    // Mini vinyl player
+    this.addBox(bed, 0.32, 0.07, 0.28, trimMat, stoolX, 0.42, stoolZ);
+    const vinylMat = this.toonMat({ color: 0x22202b });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 10), vinylMat);
+    disc.position.set(stoolX - 0.03, 0.465, stoolZ);
+    bed.add(disc);
+    this.addBox(bed, 0.04, 0.03, 0.04, brassMat, stoolX - 0.03, 0.475, stoolZ, false);
+    this.addBox(bed, 0.03, 0.03, 0.16, brassMat, stoolX + 0.1, 0.47, stoolZ, false);
+
+    this.roomGroup.add(bed);
+  }
+
+  buildLoungeCorner(woodMidMat, woodLightMat, sofaTex) {
+    const lounge = new THREE.Group();
+    lounge.position.set(1.85, 0.04, 1.48);
+
+    const sofaMat = this.toonMat({ map: sofaTex });
+    const pillowCoralMat = this.toonMat({ color: 0xd97d64 });
+    const pillowSageMat = this.toonMat({ color: 0x7c9c82 });
+
+    // Cute cream mini-sofa facing toward center rug (-X)
+    this.addBox(lounge, 0.92, 0.26, 1.62, sofaMat, 0.08, 0.2, 0);     // seat base
+    this.addBox(lounge, 0.22, 0.72, 1.64, sofaMat, 0.44, 0.44, 0);    // backrest
+    this.addBox(lounge, 0.88, 0.46, 0.18, sofaMat, 0.08, 0.31, -0.74); // left armrest
+    this.addBox(lounge, 0.88, 0.46, 0.18, sofaMat, 0.08, 0.31, 0.74);  // right armrest
+    // Wooden sofa feet
+    [[-0.3, -0.68], [-0.3, 0.68], [0.44, -0.68], [0.44, 0.68]].forEach(([fx, fz]) => {
+      this.addBox(lounge, 0.1, 0.08, 0.1, woodMidMat, fx, 0.04, fz);
+    });
+    // Throw pillows
+    const p1 = this.addBox(lounge, 0.14, 0.28, 0.34, pillowCoralMat, 0.24, 0.44, -0.42);
+    p1.rotation.z = 0.25;
+    const p2 = this.addBox(lounge, 0.14, 0.26, 0.32, pillowSageMat, 0.24, 0.43, 0.44);
+    p2.rotation.z = 0.22;
+
+    // Low wooden coffee table in front of sofa
+    const tblX = -0.95;
+    const tblZ = 0.0;
+    this.addBox(lounge, 0.68, 0.06, 0.96, woodLightMat, tblX, 0.34, tblZ);
+    [[-0.26, -0.38], [-0.26, 0.38], [0.26, -0.38], [0.26, 0.38]].forEach(([tx, tz]) => {
+      this.addBox(lounge, 0.07, 0.32, 0.07, woodMidMat, tblX + tx, 0.16, tblZ + tz);
+    });
+    // Small ceramic teapot + cup on coffee table
+    const potMat = this.toonMat({ color: 0xf4eadc });
+    const teapot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.15, 8), potMat);
+    teapot.position.set(tblX, 0.44, tblZ - 0.12);
+    teapot.castShadow = true;
+    lounge.add(teapot);
+    const teacup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.09, 8), potMat);
+    teacup.position.set(tblX - 0.1, 0.41, tblZ + 0.18);
+    teacup.castShadow = true;
+    lounge.add(teacup);
+
+    this.roomGroup.add(lounge);
+  }
+
+  buildPlant() {
+    this.plantGroup = new THREE.Group();
+    this.plantGroup.position.set(-2.32, 0.04, -2.32);
+
+    const potMat = this.toonMat({ color: 0xbd623e });
+    const soilMat = this.toonMat({ color: 0x3b261d });
+    const leafMat1 = this.toonMat({ color: 0x5ea651 });
+    const leafMat2 = this.toonMat({ color: 0x7ac462 });
+
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.42, 8), potMat);
+    pot.position.y = 0.21;
+    pot.castShadow = true;
+    pot.receiveShadow = true;
+    this.plantGroup.add(pot);
+
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.3, 0.08, 8), potMat);
+    rim.position.y = 0.43;
+    rim.castShadow = true;
+    this.plantGroup.add(rim);
+
+    const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 8), soilMat);
+    soil.position.y = 0.45;
+    this.plantGroup.add(soil);
+
+    this.plantLeaves = new THREE.Group();
+    this.plantLeaves.position.y = 0.46;
+    const leafConfigs = [
+      { rx: 0.45, ry: 0.2, rz: 0.25, h: 0.65, w: 0.26, mat: leafMat1 },
+      { rx: -0.35, ry: 1.4, rz: 0.45, h: 0.72, w: 0.28, mat: leafMat2 },
+      { rx: 0.3, ry: 2.6, rz: -0.4, h: 0.6, w: 0.24, mat: leafMat1 },
+      { rx: -0.45, ry: 3.8, rz: -0.25, h: 0.75, w: 0.3, mat: leafMat2 },
+      { rx: 0.15, ry: 5.0, rz: 0.35, h: 0.55, w: 0.22, mat: leafMat1 },
+    ];
+    leafConfigs.forEach((cfg) => {
+      const pivot = new THREE.Group();
+      pivot.rotation.set(cfg.rx, cfg.ry, cfg.rz);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, 0.04), cfg.mat);
+      blade.position.y = cfg.h * 0.5;
+      blade.castShadow = true;
+      pivot.add(blade);
+      this.plantLeaves.add(pivot);
+    });
+    this.plantGroup.add(this.plantLeaves);
+    this.roomGroup.add(this.plantGroup);
+  }
+
+  buildCatNook() {
+    const nook = new THREE.Group();
+    nook.position.set(-0.38, 0.05, -0.58);
+
+    const puffMat = this.toonMat({ color: 0x628c7d });
+    const puffTopMat = this.toonMat({ color: 0x79a696 });
+    const puff = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.56, 0.22, 10), puffMat);
+    puff.position.y = 0.11;
+    puff.castShadow = true;
+    puff.receiveShadow = true;
+    nook.add(puff);
+
+    const puffCap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.06, 10), puffTopMat);
+    puffCap.position.y = 0.23;
+    puffCap.castShadow = true;
+    puffCap.receiveShadow = true;
+    nook.add(puffCap);
+
+    // Upgraded plump loaf Tabby Cat
+    this.catGroup = new THREE.Group();
+    this.catGroup.position.set(0, 0.27, 0);
+
+    const furMat = this.toonMat({ color: 0xe89046 });
+    const stripeMat = this.toonMat({ color: 0xa85525 });
+    const creamMat = this.toonMat({ color: 0xfce6c7 });
+    const earMat = this.toonMat({ color: 0xf2a0a8 });
+
+    // Plump rounded body loaf + tabby stripes + tucked cream paws
+    this.catBody = this.addBox(this.catGroup, 0.48, 0.22, 0.38, furMat, -0.02, 0.11, 0);
+    this.addBox(this.catGroup, 0.07, 0.23, 0.39, stripeMat, -0.1, 0.11, 0, false);
+    this.addBox(this.catGroup, 0.07, 0.23, 0.39, stripeMat, 0.05, 0.11, 0, false);
+    this.addBox(this.catGroup, 0.12, 0.07, 0.1, creamMat, 0.2, 0.04, -0.09, false);
+    this.addBox(this.catGroup, 0.12, 0.07, 0.1, creamMat, 0.2, 0.04, 0.11, false);
+
+    // Cute rounded head + muzzle + pink inner ears
+    this.addBox(this.catGroup, 0.26, 0.24, 0.28, furMat, 0.2, 0.17, 0.05);
+    this.addBox(this.catGroup, 0.12, 0.1, 0.18, creamMat, 0.28, 0.12, 0.06, false);
+    this.catEarL = this.addBox(this.catGroup, 0.08, 0.1, 0.08, furMat, 0.17, 0.31, -0.04);
+    this.addBox(this.catGroup, 0.04, 0.06, 0.04, earMat, 0.19, 0.31, -0.04, false);
+    this.addBox(this.catGroup, 0.08, 0.1, 0.08, furMat, 0.17, 0.31, 0.14);
+    this.addBox(this.catGroup, 0.04, 0.06, 0.04, earMat, 0.19, 0.31, 0.14, false);
+
+    // Curled tail
+    this.catTailPivot = new THREE.Group();
+    this.catTailPivot.position.set(-0.22, 0.07, 0.12);
+    this.addBox(this.catTailPivot, 0.26, 0.08, 0.09, furMat, -0.07, 0, 0.08);
+    this.catGroup.add(this.catTailPivot);
+
+    // Floating sleep Z cube (transparent + depthWrite:false so it never turns dark from outline)
+    this.sleepZ = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.08, 0.08),
+      new THREE.MeshBasicMaterial({
+        color: 0xf4e8ff,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      })
+    );
+    this.sleepZ.position.set(0.24, 0.45, 0.06);
+    this.catGroup.add(this.sleepZ);
+
+    nook.add(this.catGroup);
+    this.roomGroup.add(nook);
+  }
+
+  buildStudyArea(woodMidMat, woodLightMat, trimMat, brassMat, laptopTex) {
+    const desk = new THREE.Group();
+    desk.position.set(1.48, 0.04, -2.12);
+
+    this.addBox(desk, 2.25, 0.1, 1.05, woodLightMat, 0, 0.96, 0);
+    this.addBox(desk, 0.12, 0.92, 0.96, woodMidMat, -1.0, 0.46, 0);
+    this.addBox(desk, 0.68, 0.92, 0.98, woodMidMat, 0.72, 0.46, 0);
+    for (let d = 0; d < 3; d++) {
+      const dy = 0.2 + d * 0.27;
+      this.addBox(desk, 0.58, 0.21, 0.04, woodLightMat, 0.72, dy, 0.5, false);
+      this.addBox(desk, 0.16, 0.04, 0.04, brassMat, 0.72, dy, 0.53, false);
+    }
+
+    // Laptop
+    const laptopGroup = new THREE.Group();
+    laptopGroup.position.set(-0.34, 1.02, -0.1);
+    const lapShellMat = this.toonMat({ color: 0xb0bccd });
+    const lapScreenMat = new THREE.MeshBasicMaterial({ map: laptopTex });
+    this.addBox(laptopGroup, 0.52, 0.04, 0.36, lapShellMat, 0, 0.02, 0.06);
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(0, 0.04, -0.12);
+    lidPivot.rotation.x = -0.25;
+    this.addBox(lidPivot, 0.52, 0.34, 0.03, lapShellMat, 0, 0.17, 0);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.28), lapScreenMat);
+    screen.position.set(0, 0.17, 0.017);
+    lidPivot.add(screen);
+    laptopGroup.add(lidPivot);
+    desk.add(laptopGroup);
+
+    // Open notebook & pencil
+    const paperMat = this.toonMat({ color: 0xfbf4e4 });
+    this.addBox(desk, 0.38, 0.03, 0.28, paperMat, 0.22, 1.025, 0.08);
+    this.addBox(desk, 0.16, 0.02, 0.03, brassMat, 0.48, 1.02, 0.12);
+
+    // Steaming ceramic mug
+    const mugMat = this.toonMat({ color: 0xf6ead8 });
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.16, 8), mugMat);
+    mug.position.set(0.62, 1.09, 0.18);
+    mug.castShadow = true;
+    desk.add(mug);
+
+    this.steamGroup = new THREE.Group();
+    this.steamCubes = [];
+    const steamMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    for (let s = 0; s < 3; s++) {
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.045), steamMat);
+      cube.position.set(0.62 + (s - 1) * 0.03, 1.22 + s * 0.08, 0.18);
+      cube.userData.phase = s * 0.85;
+      this.steamGroup.add(cube);
+      this.steamCubes.push(cube);
+    }
+    desk.add(this.steamGroup);
+
+    // Articulated Desk Lamp
+    const lampMetal = this.toonMat({ color: 0x3b4459 });
+    this.lampBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xffe49e,
+      emissive: 0xffb347,
+      emissiveIntensity: 0.1,
+    });
+    this.addBox(desk, 0.24, 0.04, 0.24, lampMetal, 0.86, 1.03, -0.2);
+    const arm1 = this.addBox(desk, 0.05, 0.38, 0.05, lampMetal, 0.9, 1.22, -0.22);
+    arm1.rotation.z = -0.22;
+    const arm2 = this.addBox(desk, 0.05, 0.32, 0.05, lampMetal, 0.8, 1.48, -0.2);
+    arm2.rotation.z = 0.55;
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 8), lampMetal);
+    shade.position.set(0.68, 1.56, -0.18);
+    shade.rotation.z = 0.45;
+    shade.castShadow = true;
+    desk.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), this.lampBulbMat);
+    bulb.position.set(0.65, 1.5, -0.17);
+    desk.add(bulb);
+
+    this.roomGroup.add(desk);
+
+    // Study Chair
+    const chair = new THREE.Group();
+    chair.position.set(1.14, 0.04, -1.16);
+    const cushionMat = this.toonMat({ color: 0x628e81 });
+    this.addBox(chair, 0.56, 0.09, 0.54, cushionMat, 0, 0.52, 0);
+    this.addBox(chair, 0.54, 0.56, 0.1, cushionMat, 0, 0.82, 0.24);
+    this.addBox(chair, 0.1, 0.42, 0.1, trimMat, 0, 0.28, 0);
+    this.addBox(chair, 0.5, 0.06, 0.1, trimMat, 0, 0.05, 0);
+    this.addBox(chair, 0.1, 0.06, 0.5, trimMat, 0, 0.05, 0);
+    this.roomGroup.add(chair);
+
+    // Upgraded Chibi 3D Avatar
+    this.avatarGroup = new THREE.Group();
+    this.avatarGroup.position.set(1.14, 0.56, -1.18);
+
+    const hoodieMat = this.toonMat({ color: 0x5c918e });
+    const hoodieShadeMat = this.toonMat({ color: 0x477372 });
+    const skinMat = this.toonMat({ color: 0xf4c7a8 });
+    const blushMat = this.toonMat({ color: 0xeba196 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x24171a });
+    const hairMat = this.toonMat({ color: 0x52363b });
+    const headphoneMat = this.toonMat({ color: 0xdb765a });
+    const pantsMat = this.toonMat({ color: 0x394059 });
+    const shoeMat = this.toonMat({ color: 0xf2e9dc });
+
+    // Seated legs + shoes resting on floor
+    this.addBox(this.avatarGroup, 0.42, 0.16, 0.44, pantsMat, 0, 0.08, -0.08);
+    this.addBox(this.avatarGroup, 0.16, 0.42, 0.16, pantsMat, -0.11, -0.18, -0.26);
+    this.addBox(this.avatarGroup, 0.16, 0.42, 0.16, pantsMat, 0.11, -0.18, -0.26);
+    this.addBox(this.avatarGroup, 0.17, 0.1, 0.24, shoeMat, -0.11, -0.45, -0.3);
+    this.addBox(this.avatarGroup, 0.17, 0.1, 0.24, shoeMat, 0.11, -0.45, -0.3);
+
+    this.avatarUpper = new THREE.Group();
+    this.avatarUpper.position.set(0, 0.16, 0.02);
+    this.addBox(this.avatarUpper, 0.44, 0.42, 0.34, hoodieMat, 0, 0.21, 0);
+    this.addBox(this.avatarUpper, 0.36, 0.12, 0.14, hoodieShadeMat, 0, 0.37, 0.15);
+
+    this.armL = new THREE.Group();
+    this.armL.position.set(-0.26, 0.33, -0.05);
+    this.addBox(this.armL, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
+    this.addBox(this.armL, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
+    this.avatarUpper.add(this.armL);
+
+    this.armR = new THREE.Group();
+    this.armR.position.set(0.26, 0.33, -0.05);
+    this.addBox(this.armR, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
+    this.addBox(this.armR, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
+    this.avatarUpper.add(this.armR);
+
+    // Chibi Head + Eyes + Blush + Layered Hair + Headphones
+    this.avatarHead = new THREE.Group();
+    this.avatarHead.position.set(0, 0.62, -0.02);
+    this.addBox(this.avatarHead, 0.46, 0.42, 0.44, skinMat, 0, 0, 0);
+    // Cute pixel eyes & rosy blush on front (-Z)
+    this.addBox(this.avatarHead, 0.05, 0.06, 0.02, eyeMat, -0.1, -0.02, -0.22, false);
+    this.addBox(this.avatarHead, 0.05, 0.06, 0.02, eyeMat, 0.1, -0.02, -0.22, false);
+    this.addBox(this.avatarHead, 0.07, 0.04, 0.02, blushMat, -0.15, -0.08, -0.22, false);
+    this.addBox(this.avatarHead, 0.07, 0.04, 0.02, blushMat, 0.15, -0.08, -0.22, false);
+    // Layered hair crown, back hair, and bangs
+    this.addBox(this.avatarHead, 0.5, 0.2, 0.48, hairMat, 0, 0.16, 0.02);
+    this.addBox(this.avatarHead, 0.5, 0.36, 0.16, hairMat, 0, 0.02, 0.19);
+    this.addBox(this.avatarHead, 0.14, 0.12, 0.08, hairMat, -0.14, 0.09, -0.21);
+    this.addBox(this.avatarHead, 0.14, 0.12, 0.08, hairMat, 0.14, 0.09, -0.21);
+    this.addBox(this.avatarHead, 0.16, 0.08, 0.08, hairMat, 0, 0.11, -0.21);
+    // Headphones arch & earcups
+    this.addBox(this.avatarHead, 0.56, 0.07, 0.1, headphoneMat, 0, 0.27, 0);
+    this.addBox(this.avatarHead, 0.08, 0.2, 0.18, headphoneMat, -0.27, 0.02, 0);
+    this.addBox(this.avatarHead, 0.08, 0.2, 0.18, headphoneMat, 0.27, 0.02, 0);
+
+    this.avatarUpper.add(this.avatarHead);
+    this.avatarGroup.add(this.avatarUpper);
+    this.roomGroup.add(this.avatarGroup);
+  }
+
+  buildWallDecor(woodMidMat, trimMat, posterTex) {
+    // 1. Framed Pixel Coffee Chalkboard Poster
+    this.addBox(this.roomGroup, 1.06, 0.96, 0.06, trimMat, 1.55, 2.25, -2.9);
+    const posterMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.82),
+      this.toonMat({ map: posterTex })
+    );
+    posterMesh.position.set(1.55, 2.25, -2.865);
+    this.roomGroup.add(posterMesh);
+
+    // 2. Floating Wooden Bookshelf + Trailing Vine + Mini Lantern
+    this.addBox(this.roomGroup, 1.48, 0.08, 0.34, woodMidMat, 0.1, 2.1, -2.76);
+    const bookColors = [0xc95d57, 0x5e8b9c, 0xdba65c, 0x6c916a, 0x8f6b8d];
+    bookColors.forEach((col, i) => {
+      const bh = 0.34 + ((i * 7) % 3) * 0.06;
+      this.addBox(
+        this.roomGroup,
+        0.1,
+        bh,
+        0.22,
+        this.toonMat({ color: col }),
+        -0.46 + i * 0.11,
+        2.14 + bh / 2,
+        -2.76
+      );
+    });
+    const plateMat = this.toonMat({ color: 0xf2eadc });
+    this.addBox(this.roomGroup, 0.22, 0.22, 0.05, plateMat, 0.24, 2.25, -2.84);
+
+    // Trailing green vine hanging gently from left end of shelf
+    const vineMat1 = this.toonMat({ color: 0x5da34f });
+    const vineMat2 = this.toonMat({ color: 0x76bf5e });
+    this.addBox(this.roomGroup, 0.14, 0.12, 0.14, this.toonMat({ color: 0xbd623e }), -0.56, 2.2, -2.75);
+    this.addBox(this.roomGroup, 0.08, 0.18, 0.06, vineMat1, -0.56, 2.1, -2.62);
+    this.addBox(this.roomGroup, 0.07, 0.22, 0.06, vineMat2, -0.52, 1.94, -2.61);
+    this.addBox(this.roomGroup, 0.06, 0.16, 0.06, vineMat1, -0.59, 1.98, -2.62);
+
+    // Tiny warm glowing lantern on right end of shelf
+    this.lanternGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4a0,
+      emissive: 0xffb84d,
+      emissiveIntensity: 0,
+    });
+    this.addBox(this.roomGroup, 0.18, 0.04, 0.18, trimMat, 0.62, 2.16, -2.75);
+    this.addBox(this.roomGroup, 0.12, 0.16, 0.12, this.lanternGlowMat, 0.62, 2.26, -2.75, false);
+    this.addBox(this.roomGroup, 0.18, 0.05, 0.18, trimMat, 0.62, 2.36, -2.75);
+
+    // 3. Working 3D Analog Wall Clock
+    const clockGroup = new THREE.Group();
+    clockGroup.position.set(-1.55, 2.36, -2.88);
+    const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 12), trimMat);
+    clockRim.rotation.x = Math.PI / 2;
+    clockRim.castShadow = true;
+    clockGroup.add(clockRim);
+
+    const clockFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.09, 12),
+      this.toonMat({ color: 0xf7f0e1 })
+    );
+    clockFace.rotation.x = Math.PI / 2;
+    clockGroup.add(clockFace);
+
+    const handMat = new THREE.MeshBasicMaterial({ color: 0x261813 });
+    this.clockHourPivot = new THREE.Group();
+    this.clockHourPivot.position.z = 0.055;
+    const hrHand = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.01), handMat);
+    hrHand.position.y = 0.06;
+    this.clockHourPivot.add(hrHand);
+    clockGroup.add(this.clockHourPivot);
+
+    this.clockMinPivot = new THREE.Group();
+    this.clockMinPivot.position.z = 0.06;
+    const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.01), handMat);
+    minHand.position.y = 0.09;
+    this.clockMinPivot.add(minHand);
+    clockGroup.add(this.clockMinPivot);
+
+    this.roomGroup.add(clockGroup);
+
+    // 4. Fairy Light Strand along both upper walls (excluded from normal pass!)
+    this.fairyGroup = new THREE.Group();
+    this.fairyBulbMats = [];
+    const bulbPoints = [
+      [-2.85, 3.35, -2.0], [-2.85, 3.22, -0.8], [-2.85, 3.28, 0.4], [-2.85, 3.38, 1.7],
+      [-1.8, 3.32, -2.85], [-0.5, 3.2, -2.85], [0.8, 3.28, -2.85], [2.1, 3.36, -2.85],
+    ];
+    bulbPoints.forEach(([bx, by, bz]) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffe49e,
+        emissive: 0xffc65c,
+        emissiveIntensity: 0,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+      });
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.07), mat);
+      bulb.position.set(bx, by, bz);
+      this.fairyGroup.add(bulb);
+      this.fairyBulbMats.push(mat);
+    });
+    this.roomGroup.add(this.fairyGroup);
+  }
+
+  applyMoodConfig() {
+    const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
+    this.postUniforms.uBgColor.value.setHex(cfg.bg);
+    this.postUniforms.uOutlineColor.value.setHex(cfg.outline);
+    this.skyMat.color.setHex(cfg.sky);
+    this.celestialMat.color.setHex(cfg.celestial);
+
+    this.hemiLight.color.setHex(cfg.hemiSky);
+    this.hemiLight.groundColor.setHex(cfg.hemiGround);
+    this.hemiLight.intensity = cfg.hemiInt;
+
+    this.sunLight.color.setHex(cfg.sunColor);
+    this.sunLight.intensity = cfg.sunInt;
+    this.sunLight.position.set(...cfg.sunPos);
+
+    this.fillLight.color.setHex(cfg.fillColor);
+    this.fillLight.intensity = cfg.fillInt;
+
+    this.lampLight.intensity = cfg.lampInt;
+    this.laptopLight.intensity = cfg.laptopInt;
+    this.lampBulbMat.emissiveIntensity = cfg.lampEmissive;
+    this.lanternGlowMat.emissiveIntensity = cfg.lanternEmissive;
+
+    this.sunbeamMat.color.setHex(cfg.sunbeamColor);
+    this.sunbeamMat.opacity = cfg.sunbeamOpacity;
+    this.sunbeamGroup.visible = cfg.sunbeamOpacity > 0;
+
+    this.rainGroup.visible = cfg.rain;
+  }
+
+  updateCameraTransform() {
+    const baseRadius = 14.2;
+    const baseYaw = Math.PI / 4;
+    const basePitch = 0.56;
+
+    const yaw = baseYaw + this.currentYaw + this.parallaxX * 0.035;
+    const pitch = basePitch + this.currentPitch - this.parallaxY * 0.025;
+
+    const cx = Math.cos(pitch) * Math.sin(yaw) * baseRadius;
+    const cz = Math.cos(pitch) * Math.cos(yaw) * baseRadius;
+    const cy = Math.sin(pitch) * baseRadius + this.lookTarget.y;
+
+    this.camera.position.set(cx, cy, cz);
+    this.camera.lookAt(this.lookTarget);
+  }
+
+  update(elapsedSec) {
+    const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
+
+    this.currentYaw += (this.targetYaw - this.currentYaw) * 0.18;
+    this.currentPitch += (this.targetPitch - this.currentPitch) * 0.18;
+    this.updateCameraTransform();
+
+    const now = new Date();
+    const minFrac = now.getMinutes() + now.getSeconds() / 60;
+    const hrFrac = (now.getHours() % 12) + minFrac / 60;
+    this.clockMinPivot.rotation.z = -(minFrac / 60) * Math.PI * 2;
+    this.clockHourPivot.rotation.z = -(hrFrac / 12) * Math.PI * 2;
+
+    const breath = 1 + Math.sin(elapsedSec * 2.1) * 0.045;
+    this.catBody.scale.set(1, breath, 1);
+    this.catTailPivot.rotation.y = Math.sin(elapsedSec * 1.4) * 0.16;
+    this.catEarL.rotation.z = Math.sin(elapsedSec * 5.0) > 0.94 ? 0.18 : 0;
+    const zCycle = (elapsedSec * 0.65) % 1;
+    this.sleepZ.position.y = 0.4 + zCycle * 0.36;
+    this.sleepZ.position.x = 0.22 + Math.sin(zCycle * Math.PI * 2) * 0.04;
+    const zScale = Math.sin(zCycle * Math.PI);
+    this.sleepZ.scale.setScalar(Math.max(0.01, zScale));
+
+    this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
+    this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+    if (this.audioPlaying) {
+      this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
+      this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;
+    } else {
+      this.avatarHead.rotation.set(0, 0, 0);
+    }
+    this.avatarUpper.position.y = 0.16 + Math.sin(elapsedSec * 1.8) * 0.008;
+
+    this.steamCubes.forEach((cube, idx) => {
+      const t = (elapsedSec * 0.55 + cube.userData.phase) % 1;
+      cube.position.y = 1.2 + t * 0.34;
+      cube.position.x = 0.62 + Math.sin(t * Math.PI * 2 + idx) * 0.035;
+      const s = Math.sin(t * Math.PI);
+      cube.scale.setScalar(Math.max(0.01, s));
+    });
+
+    this.plantLeaves.rotation.z = Math.sin(elapsedSec * 1.1) * 0.035;
+
+    this.fairyBulbMats.forEach((mat, idx) => {
+      if (cfg.fairyEmissive > 0) {
+        const twinkle = 0.75 + 0.25 * Math.sin(elapsedSec * 2.4 + idx * 1.3);
+        mat.emissiveIntensity = cfg.fairyEmissive * twinkle;
+      } else {
+        mat.emissiveIntensity = 0;
+      }
+    });
+
+    if (cfg.rain) {
+      this.rainDrops.forEach((drop) => {
+        const cycle = (elapsedSec * drop.userData.speed + drop.userData.offset) % 1;
+        drop.position.y = 2.75 - cycle * 1.7;
+        drop.position.z = drop.userData.baseZ - cycle * 0.35;
+      });
+    }
+  }
+
+  render() {
+    // 1. Color pass (clear alpha=0 so void pixels keep bgColor + shadowFloor alpha=0.22)
+    this.shadowFloor.visible = true;
+    this.scene.overrideMaterial = null;
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.setRenderTarget(this.colorTarget);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+
+    // 2. Normal pass (hide shadowFloor & glowing/translucent VFX so they never get dark outlines)
+    const prevSunbeam = this.sunbeamGroup.visible;
+    const prevRain = this.rainGroup.visible;
+    this.shadowFloor.visible = false;
+    this.fairyGroup.visible = false;
+    this.steamGroup.visible = false;
+    this.sleepZ.visible = false;
+    this.sunbeamGroup.visible = false;
+    this.rainGroup.visible = false;
+
+    this.scene.overrideMaterial = this.normalMaterial;
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.setRenderTarget(this.normalTarget);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+
+    this.scene.overrideMaterial = null;
+    this.shadowFloor.visible = true;
+    this.fairyGroup.visible = true;
+    this.steamGroup.visible = true;
+    this.sleepZ.visible = true;
+    this.sunbeamGroup.visible = prevSunbeam;
+    this.rainGroup.visible = prevRain;
+
+    // 3. Delicate 1px sel-out outline post-pass to screen
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.postScene, this.postCamera);
+  }
+}

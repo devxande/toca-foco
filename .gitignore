@@ -1,0 +1,7 @@
+node_modules/
+.claude/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

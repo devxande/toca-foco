@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rumm Foco — Fase 0</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="mode-2x">
+  <div id="app">
+    <canvas id="scene-canvas" width="320" height="180"></canvas>
+
+    <!-- Corner timer badge shown only when Pomodoro is active and HUD is hidden -->
+    <div id="corner-timer" class="hidden" aria-live="polite">25:00</div>
+
+    <!-- Auto-hide HUD overlay -->
+    <div id="hud">
+      <header class="hud-top">
+        <div class="hud-brand">
+          <span class="dot"></span>
+          <span class="title">Rumm Foco</span>
+        </div>
+
+        <div class="pill-group" role="group" aria-label="Atmosfera">
+          <button class="pill active" data-mood="auto" title="Seguir horário">Auto</button>
+          <button class="pill" data-mood="morning">Manhã</button>
+          <button class="pill" data-mood="sunset">Tarde</button>
+          <button class="pill" data-mood="night">Noite</button>
+          <button class="pill" data-mood="rainy">Chuva</button>
+        </div>
+
+        <div class="hud-actions">
+          <div class="pill-group" role="group" aria-label="Render">
+            <button id="btn-pixel" class="pill active" title="Alternar Pixel Art 3D / 3D HD">Pixel</button>
+          </div>
+          <div class="pill-group" role="group" aria-label="Escala">
+            <button class="pill" data-mode="1x">1×</button>
+            <button class="pill active" data-mode="2x">2×</button>
+            <button class="pill" data-mode="3x">3×</button>
+            <button class="pill" data-mode="mini">Mini</button>
+          </div>
+          <button id="btn-pin" class="icon-btn active" title="Sempre no topo">📌</button>
+          <button id="btn-hide" class="icon-btn" title="Minimizar para bandeja">—</button>
+          <button id="btn-close" class="icon-btn danger" title="Fechar para bandeja">×</button>
+        </div>
+      </header>
+
+      <footer class="hud-bottom">
+        <div class="pomo-pill">
+          <span id="pomo-display" class="timer-text">25:00</span>
+          <button id="btn-pomo-toggle" class="action-btn">Focar</button>
+          <button id="btn-pomo-reset" class="icon-btn" title="Reiniciar">↺</button>
+        </div>
+
+        <div class="audio-pill">
+          <button id="btn-audio" class="action-btn">♫ Som: Off</button>
+          <span id="fps-badge" class="fps-badge">3D · 12 fps</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Mini-bar mode (256x48) -->
+    <div id="mini-bar" class="hidden">
+      <canvas id="mini-cat-canvas" width="16" height="16"></canvas>
+      <span id="mini-timer" class="timer-text">25:00</span>
+      <div class="mini-controls">
+        <button id="mini-pomo-toggle" class="icon-btn" title="Iniciar/Pausar">▶</button>
+        <button id="mini-audio-toggle" class="icon-btn" title="Som ambiente">♫</button>
+        <button id="mini-expand" class="icon-btn" title="Expandir (2×)">⤢</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>
