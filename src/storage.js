@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DOG_UNLOCK_MINUTES = 600; // 10 hours of accumulated focus
 
@@ -81,6 +81,8 @@ function createDefaultState() {
       notifyWindows: true,
       notifySound: true,
       reducedMotion: false,
+      fontScale: 'normal',
+      highContrast: false,
       windowPos: null,
       weather: {
         mode: 'manual',
@@ -175,6 +177,10 @@ function deepMergeDefaults(saved) {
     : [0, 6];
 
   merged.settings.reducedMotion = Boolean(merged.settings.reducedMotion);
+  merged.settings.fontScale = ['normal', 'large', 'xlarge'].includes(merged.settings.fontScale)
+    ? merged.settings.fontScale
+    : 'normal';
+  merged.settings.highContrast = Boolean(merged.settings.highContrast);
   merged.settings.audio.musicSource = merged.settings.audio.musicSource === 'embed' ? 'embed' : 'local';
   merged.settings.audio.embedUrl = typeof merged.settings.audio.embedUrl === 'string'
     ? merged.settings.audio.embedUrl.slice(0, 300)

@@ -957,3 +957,153 @@ body.mode-mini #drawer-backdrop {
   font-size: 12px;
   border-radius: 6px;
 }
+
+/* Accessibility: Font Scale (large / xlarge) & High Contrast */
+body.font-large .drawer {
+  width: 312px;
+}
+
+body.font-large .drawer-wide {
+  width: 360px;
+}
+
+body.font-large .drawer-header,
+body.font-large .section-label,
+body.font-large .toggle-row,
+body.font-large .slider-row,
+body.font-large .track-title,
+body.font-large .preset-btn,
+body.font-large .seg-btn,
+body.font-large .weather-status,
+body.font-large .shop-name,
+body.font-large .session-row,
+body.font-large .dev-note {
+  font-size: 11.5px;
+}
+
+body.font-large .pill,
+body.font-large .action-btn,
+body.font-large .stat-chip,
+body.font-large .weather-badge,
+body.font-large .fps-badge,
+body.font-large .shortcuts-text,
+body.font-large .weather-city-row input {
+  font-size: 10.5px;
+}
+
+body.font-large .timer-text,
+body.font-large #corner-timer {
+  font-size: 13px;
+}
+
+body.font-large #task-input {
+  font-size: 11.5px;
+}
+
+body.font-xlarge .drawer {
+  width: 336px;
+}
+
+body.font-xlarge .drawer-wide {
+  width: 382px;
+}
+
+body.font-xlarge .drawer-header,
+body.font-xlarge .section-label,
+body.font-xlarge .toggle-row,
+body.font-xlarge .slider-row,
+body.font-xlarge .track-title,
+body.font-xlarge .preset-btn,
+body.font-xlarge .seg-btn,
+body.font-xlarge .weather-status,
+body.font-xlarge .shop-name,
+body.font-xlarge .session-row,
+body.font-xlarge .dev-note {
+  font-size: 13px;
+}
+
+body.font-xlarge .pill,
+body.font-xlarge .action-btn,
+body.font-xlarge .stat-chip,
+body.font-xlarge .weather-badge,
+body.font-xlarge .fps-badge,
+body.font-xlarge .shortcuts-text,
+body.font-xlarge .weather-city-row input {
+  font-size: 11.5px;
+}
+
+body.font-xlarge .timer-text,
+body.font-xlarge #corner-timer {
+  font-size: 14.5px;
+}
+
+body.font-xlarge #task-input {
+  font-size: 12.5px;
+}
+
+body.high-contrast .pill-group,
+body.high-contrast .pomo-pill,
+body.high-contrast .audio-pill,
+body.high-contrast .coin-pill,
+body.high-contrast .hud-brand,
+body.high-contrast .drawer,
+body.high-contrast #corner-timer,
+body.high-contrast #toast,
+body.high-contrast #mini-bar {
+  background: #000000 !important;
+  border: 1.5px solid #ffffff !important;
+  backdrop-filter: none !important;
+  color: #ffffff !important;
+}
+
+body.high-contrast .drawer-header {
+  border-bottom: 1.5px solid #ffffff;
+  color: #ffd400;
+}
+
+body.high-contrast .section-label,
+body.high-contrast .toggle-row,
+body.high-contrast .slider-row,
+body.high-contrast .weather-status,
+body.high-contrast .shortcuts-text,
+body.high-contrast .dev-note,
+body.high-contrast .session-meta,
+body.high-contrast .num-field,
+body.high-contrast .fps-badge {
+  color: #ffffff !important;
+}
+
+body.high-contrast .pill,
+body.high-contrast .seg-btn,
+body.high-contrast .preset-btn,
+body.high-contrast .action-btn,
+body.high-contrast .icon-btn,
+body.high-contrast .weather-badge,
+body.high-contrast .shop-card,
+body.high-contrast .track-selector,
+body.high-contrast .stat-chip {
+  background: #0d0d0d !important;
+  border: 1.5px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+body.high-contrast .pill.active,
+body.high-contrast .seg-btn.active,
+body.high-contrast .preset-btn.active,
+body.high-contrast .shop-btn.equipped {
+  background: #ffd400 !important;
+  border-color: #ffd400 !important;
+  color: #000000 !important;
+}
+
+body.high-contrast input[type="text"],
+body.high-contrast input[type="number"] {
+  background: #000000 !important;
+  border: 1.5px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+body.high-contrast *:focus-visible {
+  outline: 2px solid #ffd400 !important;
+  outline-offset: 2px;
+}

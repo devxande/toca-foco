@@ -26,6 +26,8 @@ const {
   equipShopItem,
   applyDevAction,
 } = require('./src/storage');
+const pkg = require('./package.json');
+const { createUpdaterController } = require('./src/updater');
 
 const MODES = {
   '1x': { width: 320, height: 180 },
@@ -711,6 +713,16 @@ app.whenReady().then(async () => {
     version: app.getVersion(),
   }));
 
+  const updater = createUpdaterController({
+    app,
+    getWindow: () => win,
+    pkg,
+  });
+  ipcMain.handle('updater:status', () => updater.getStatus());
+  ipcMain.handle('updater:check', () => updater.checkForUpdates());
+  ipcMain.handle('updater:download', () => updater.downloadUpdate());
+  ipcMain.handle('updater:install', () => updater.quitAndInstall());
+
   ipcMain.handle('spotify:status', async () => ({
     loggedIn: await hasSpotifySessionCookies(),
   }));
@@ -892,6 +904,7 @@ app.whenReady().then(async () => {
     tray.on('click', () => toggleWindow());
     rebuildTrayMenu();
     registerGlobalShortcuts();
+    updater.scheduleStartupCheck(15000);
   } else {
     runCapturePreview(captureDir).catch((err) => {
       console.error('Preview capture failed:', err);

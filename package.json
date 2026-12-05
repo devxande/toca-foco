@@ -4,10 +4,12 @@
   "private": true,
   "main": "main.js",
   "description": "Cozy 3D isometric pixel-art Pomodoro companion desktop app.",
+  "author": "Rumm Foco",
   "scripts": {
     "start": "electron .",
     "icon": "node scripts/generate-icon.mjs",
-    "dist:win": "electron-builder --win"
+    "dist:win": "electron-builder --win",
+    "dist:win:publish": "electron-builder --win --publish always"
   },
   "build": {
     "appId": "com.rummfoco.app",
@@ -32,11 +34,19 @@
     ],
     "win": {
       "icon": "assets/icon.ico",
+      "verifyUpdateCodeSignature": false,
       "target": [
         "nsis",
         "portable"
       ]
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SEU_USUARIO_GITHUB",
+        "repo": "rumm-foco"
+      }
+    ],
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -48,6 +58,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "three": "^0.187.0"
   }
 }

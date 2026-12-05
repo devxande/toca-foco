@@ -29,6 +29,10 @@ contextBridge.exposeInMainWorld('platform', {
   loginSpotify: () => ipcRenderer.invoke('spotify:login'),
   logoutSpotify: () => ipcRenderer.invoke('spotify:logout'),
   setEmbedVolume: (volume) => ipcRenderer.invoke('embed:set-volume', volume),
+  getUpdateStatus: () => ipcRenderer.invoke('updater:status'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
@@ -58,6 +62,11 @@ contextBridge.exposeInMainWorld('platform', {
     const listener = (_event, payload) => cb(payload);
     ipcRenderer.on('preview:command', listener);
     return () => ipcRenderer.removeListener('preview:command', listener);
+  },
+  onUpdateStatus: (cb) => {
+    const listener = (_event, payload) => cb(payload);
+    ipcRenderer.on('updater:status', listener);
+    return () => ipcRenderer.removeListener('updater:status', listener);
   },
   notifyCaptureReady: () => ipcRenderer.send('preview:ready'),
 });

@@ -218,6 +218,19 @@
             <span data-i18n="reducedMotionLabel">Reduzir animações (economia GPU)</span>
             <input id="chk-reduced-motion" type="checkbox" />
           </label>
+          <label class="toggle-row">
+            <span data-i18n="highContrastLabel">Alto contraste (acessibilidade)</span>
+            <input id="chk-high-contrast" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="fontScaleLabel">Tamanho do texto</span>
+          <div class="seg-group" id="font-scale-group">
+            <button class="seg-btn active" data-font-scale="normal" data-i18n="fontNormal">Padrão</button>
+            <button class="seg-btn" data-font-scale="large" data-i18n="fontLarge">Grande</button>
+            <button class="seg-btn" data-font-scale="xlarge" data-i18n="fontXLarge">Extra</button>
+          </div>
         </div>
 
         <div class="drawer-section row-between">
@@ -270,6 +283,19 @@
           <div class="seg-group">
             <button id="btn-export-save" class="seg-btn" data-i18n="exportSaveBtn">Exportar .json</button>
             <button id="btn-import-save" class="seg-btn" data-i18n="importSaveBtn">Importar .json</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="row-between">
+            <span class="section-label" data-i18n="updatesSectionLabel">Atualizações</span>
+            <span id="update-version-badge" class="stat-chip">v0.1.0</span>
+          </div>
+          <div id="update-status-text" class="weather-status">Pronto · v0.1.0</div>
+          <div class="seg-group">
+            <button id="btn-update-check" class="seg-btn" data-i18n="updateCheckBtn">Verificar atualizações</button>
+            <button id="btn-update-download" class="seg-btn hidden" data-i18n="updateDownloadBtn">Baixar atualização</button>
+            <button id="btn-update-install" class="seg-btn hidden" data-i18n="updateInstallBtn">Reiniciar e instalar</button>
           </div>
         </div>
 

@@ -37,12 +37,17 @@ const platform = window.platform || {
   loginSpotify: async () => ({ ok: false, loggedIn: false }),
   logoutSpotify: async () => ({ ok: true, loggedIn: false }),
   setEmbedVolume: async () => ({ ok: false }),
+  getUpdateStatus: async () => ({ state: 'dev-mode', currentVersion: '0.1.0', progress: 0 }),
+  checkForUpdates: async () => ({ state: 'dev-mode', currentVersion: '0.1.0', progress: 0 }),
+  downloadUpdate: async () => ({ state: 'dev-mode', currentVersion: '0.1.0', progress: 0 }),
+  installUpdate: async () => false,
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
   onPinChange: () => () => {},
   onPomoShortcut: () => () => {},
   onCaptureCommand: () => () => {},
+  onUpdateStatus: () => () => {},
   notifyCaptureReady: () => {},
 };
 
@@ -143,8 +148,15 @@ const chkNotifyWin = document.getElementById('chk-notify-win');
 const chkNotifySound = document.getElementById('chk-notify-sound');
 const chkVacation = document.getElementById('chk-vacation');
 const chkReducedMotion = document.getElementById('chk-reduced-motion');
+const chkHighContrast = document.getElementById('chk-high-contrast');
+const fontScaleButtons = Array.from(document.querySelectorAll('[data-font-scale]'));
 const btnExportSave = document.getElementById('btn-export-save');
 const btnImportSave = document.getElementById('btn-import-save');
+const updateVersionBadge = document.getElementById('update-version-badge');
+const updateStatusText = document.getElementById('update-status-text');
+const btnUpdateCheck = document.getElementById('btn-update-check');
+const btnUpdateDownload = document.getElementById('btn-update-download');
+const btnUpdateInstall = document.getElementById('btn-update-install');
 const restDayButtons = Array.from(document.querySelectorAll('.rest-day'));
 const weatherModeButtons = Array.from(document.querySelectorAll('[data-weather-mode]'));
 const weatherAutoBox = document.getElementById('weather-auto-box');
@@ -170,6 +182,9 @@ let isPixelMode = true;
 let isReducedMotion = false;
 let currentMusicSource = 'local';
 let spotifyLoggedIn = false;
+let currentFontScale = 'normal';
+let isHighContrast = false;
+let lastUpdaterPayload = { state: 'idle', currentVersion: '0.1.0', availableVersion: null, progress: 0, error: null };
 let isOrbiting = false;
 let isWindowVisible = true;
 let frameIndex = 0;
@@ -716,6 +731,65 @@ function applyReducedMotion(enabled, persist = true) {
   renderCurrentFrame();
 }
 
+function applyAccessibility({ fontScale, highContrast } = {}, persist = false) {
+  if (fontScale !== undefined) {
+    currentFontScale = ['normal', 'large', 'xlarge'].includes(fontScale) ? fontScale : 'normal';
+  }
+  if (highContrast !== undefined) {
+    isHighContrast = Boolean(highContrast);
+  }
+  document.body.classList.remove('font-large', 'font-xlarge');
+  if (currentFontScale === 'large') document.body.classList.add('font-large');
+  if (currentFontScale === 'xlarge') document.body.classList.add('font-xlarge');
+  document.body.classList.toggle('high-contrast', isHighContrast);
+
+  if (chkHighContrast) chkHighContrast.checked = isHighContrast;
+  fontScaleButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.fontScale === currentFontScale);
+  });
+
+  if (appState?.settings) {
+    appState.settings.fontScale = currentFontScale;
+    appState.settings.highContrast = isHighContrast;
+  }
+  if (persist) {
+    platform.updateSettings({ fontScale: currentFontScale, highContrast: isHighContrast });
+  }
+}
+
+function renderUpdateStatus(payload = lastUpdaterPayload, showPopup = false) {
+  lastUpdaterPayload = { ...lastUpdaterPayload, ...(payload || {}) };
+  const p = lastUpdaterPayload;
+  const ver = p.currentVersion || '0.1.0';
+  if (updateVersionBadge) updateVersionBadge.textContent = `v${ver}`;
+
+  let text = t('updateStatusIdle', { version: ver });
+  if (p.state === 'checking') {
+    text = t('updateStatusChecking');
+  } else if (p.state === 'up-to-date') {
+    text = t('updateStatusUpToDate', { version: ver });
+  } else if (p.state === 'available') {
+    text = t('updateStatusAvailable', { version: p.availableVersion || ver });
+    if (showPopup) showToast(text);
+  } else if (p.state === 'downloading') {
+    text = t('updateStatusDownloading', { progress: p.progress || 0 });
+  } else if (p.state === 'downloaded') {
+    text = t('updateStatusDownloaded', { version: p.availableVersion || ver });
+    if (showPopup) showToast(text);
+  } else if (p.state === 'dev-mode') {
+    text = t('updateStatusDevMode');
+  } else if (p.state === 'not-configured') {
+    text = t('updateStatusNotConfigured');
+  } else if (p.state === 'error') {
+    text = `${t('updateStatusError')}${p.error ? ` (${p.error})` : ''}`;
+  }
+
+  if (updateStatusText) updateStatusText.textContent = text;
+  if (btnUpdateCheck) btnUpdateCheck.disabled = p.state === 'checking' || p.state === 'downloading';
+  if (btnUpdateDownload) btnUpdateDownload.classList.toggle('hidden', p.state !== 'available');
+  if (btnUpdateInstall) btnUpdateInstall.classList.toggle('hidden', p.state !== 'downloaded');
+}
+
 function applyMusicSource(source, persist = true) {
   currentMusicSource = source === 'embed' ? 'embed' : 'local';
   musicSourceButtons.forEach((btn) => {
@@ -838,6 +912,7 @@ function applyLanguage(lang, persist = true) {
   applyWeatherVisualsAndUI();
   updateDevBackupStatus();
   updateSpotifyAuthUI();
+  renderUpdateStatus(lastUpdaterPayload, false);
   if (persist) {
     platform.updateSettings({ lang: chosen });
   }
@@ -873,6 +948,10 @@ function hydrateFromState(state) {
   chkVacation.checked = Boolean(s.vacationMode);
   chkReducedMotion.checked = Boolean(s.reducedMotion);
   applyReducedMotion(Boolean(s.reducedMotion), false);
+  applyAccessibility({
+    fontScale: s.fontScale || 'normal',
+    highContrast: Boolean(s.highContrast),
+  }, false);
 
   const restSet = new Set(s.restDays || [0, 6]);
   restDayButtons.forEach((btn) => {
@@ -1315,6 +1394,26 @@ chkVacation.addEventListener('change', async () => {
 chkReducedMotion.addEventListener('change', () => {
   applyReducedMotion(chkReducedMotion.checked, true);
 });
+chkHighContrast.addEventListener('change', () => {
+  applyAccessibility({ highContrast: chkHighContrast.checked }, true);
+});
+fontScaleButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    applyAccessibility({ fontScale: btn.dataset.fontScale || 'normal' }, true);
+  });
+});
+
+btnUpdateCheck.addEventListener('click', async () => {
+  const st = await platform.checkForUpdates();
+  if (st) renderUpdateStatus(st, true);
+});
+btnUpdateDownload.addEventListener('click', async () => {
+  const st = await platform.downloadUpdate();
+  if (st) renderUpdateStatus(st, true);
+});
+btnUpdateInstall.addEventListener('click', () => {
+  platform.installUpdate();
+});
 
 btnExportSave.addEventListener('click', async () => {
   const res = await platform.exportSave();
@@ -1385,6 +1484,7 @@ platform.onVisibilityChange((visible) => {
 platform.onModeChange((mode) => applyModeClass(mode));
 platform.onPinChange((pinned) => btnPin.classList.toggle('active', pinned));
 platform.onPomoShortcut(() => pomodoro.toggle());
+platform.onUpdateStatus((payload) => renderUpdateStatus(payload, true));
 
 platform.onCaptureCommand(({ mood, forceHud }) => {
   document.body.classList.toggle('force-hud', Boolean(forceHud));
@@ -1404,11 +1504,12 @@ async function boot() {
   audio.onTrackChange = () => updateAudioLabels();
   await audio.loadManifest();
 
-  const [loaded, catalog, appInfo, spotifyStatus] = await Promise.all([
+  const [loaded, catalog, appInfo, spotifyStatus, updaterStatus] = await Promise.all([
     platform.loadState(),
     platform.getShopCatalog(),
     platform.getAppInfo(),
     platform.getSpotifyStatus(),
+    platform.getUpdateStatus(),
   ]);
   shopCatalog = Array.isArray(catalog) ? catalog : [];
   if (appInfo?.isPackaged && btnOpenDev) {
@@ -1425,6 +1526,7 @@ async function boot() {
     applyWeatherVisualsAndUI();
   }
   updateSpotifyAuthUI(Boolean(spotifyStatus?.loggedIn));
+  if (updaterStatus) renderUpdateStatus(updaterStatus, false);
   updateFpsBadge();
   renderCurrentFrame();
   startLoop();
