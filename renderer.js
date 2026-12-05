@@ -28,6 +28,7 @@ const platform = window.platform || {
   getShopCatalog: async () => [],
   buyItem: async () => ({ ok: false }),
   equipItem: async () => ({ ok: false }),
+  devAction: async () => ({ ok: false }),
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
@@ -85,6 +86,12 @@ const drawerMixer = document.getElementById('drawer-mixer');
 const drawerSettings = document.getElementById('drawer-settings');
 const drawerShop = document.getElementById('drawer-shop');
 const drawerStats = document.getElementById('drawer-stats');
+const drawerDev = document.getElementById('drawer-dev');
+const btnOpenDev = document.getElementById('btn-open-dev');
+const devBackupStatusEl = document.getElementById('dev-backup-status');
+const btnDevFastPomo = document.getElementById('btn-dev-fast-pomo');
+const btnDevIdleWalk = document.getElementById('btn-dev-idle-walk');
+const devActionButtons = Array.from(document.querySelectorAll('[data-dev-action]'));
 const shopCoinCountEl = document.getElementById('shop-coin-count');
 const shopSlotButtons = Array.from(document.querySelectorAll('[data-slot]'));
 const shopGridEl = document.getElementById('shop-grid');
@@ -145,6 +152,7 @@ let lastFrameTime = 0;
 let rafId = null;
 let toastTimer = null;
 let weatherRefreshTimer = null;
+let devHasBackup = false;
 const WEATHER_REFRESH_MS = 30 * 60 * 1000;
 const startTimeMs = performance.now();
 
@@ -638,6 +646,14 @@ function openDrawer(drawerEl) {
     if (drawerEl === drawerShop || drawerEl === drawerStats) {
       refreshStatsUI();
     }
+    if (drawerEl === drawerDev) {
+      updateDevBackupStatus();
+      platform.devAction('status').then((res) => {
+        if (res && typeof res.hasBackup === 'boolean') {
+          updateDevBackupStatus(res.hasBackup);
+        }
+      });
+    }
   }
 }
 
@@ -646,12 +662,21 @@ function closeDrawers() {
   drawerSettings.classList.add('hidden');
   drawerShop.classList.add('hidden');
   drawerStats.classList.add('hidden');
+  drawerDev.classList.add('hidden');
   drawerBackdrop.classList.add('hidden');
   document.body.classList.remove('drawer-open');
   btnMixer.classList.remove('active');
   btnSettings.classList.remove('active');
   btnShop.classList.remove('active');
   btnStats.classList.remove('active');
+}
+
+function updateDevBackupStatus(hasBackup = devHasBackup) {
+  devHasBackup = Boolean(hasBackup);
+  if (!devBackupStatusEl) return;
+  devBackupStatusEl.textContent = t('devBackupHint', {
+    status: t(devHasBackup ? 'devBackupSaved' : 'devBackupNone'),
+  });
 }
 
 function applyLanguage(lang, persist = true) {
@@ -672,6 +697,7 @@ function applyLanguage(lang, persist = true) {
   updatePomodoroUI(pomodoro.getState(), true);
   refreshStatsUI();
   applyWeatherVisualsAndUI();
+  updateDevBackupStatus();
   if (persist) {
     platform.updateSettings({ lang: chosen });
   }
@@ -899,6 +925,7 @@ btnSettings.addEventListener('click', () => openDrawer(drawerSettings));
 btnShop.addEventListener('click', () => openDrawer(drawerShop));
 btnStats.addEventListener('click', () => openDrawer(drawerStats));
 btnWeatherBadge.addEventListener('click', () => openDrawer(drawerSettings));
+btnOpenDev.addEventListener('click', () => openDrawer(drawerDev));
 shopSlotButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     activeShopSlot = btn.dataset.slot || 'all';
@@ -912,6 +939,68 @@ document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDrawers();
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+    e.preventDefault();
+    openDrawer(drawerDev);
+  }
+});
+
+btnDevFastPomo.addEventListener('click', () => {
+  closeDrawers();
+  pomodoro.startQuickTest(5);
+  showToast(t('devToastFastPomo'));
+});
+
+btnDevIdleWalk.addEventListener('click', () => {
+  if (!scene3d.triggerIdleWalk()) {
+    showToast(t('devToastFocusBlock'));
+    return;
+  }
+  closeDrawers();
+});
+
+devActionButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const action = btn.dataset.devAction;
+    const res = await platform.devAction(action);
+    if (!res) return;
+    if (typeof res.hasBackup === 'boolean') {
+      updateDevBackupStatus(res.hasBackup);
+    }
+    if (action === 'backup') {
+      showToast(t('devToastBackup'));
+      return;
+    }
+    if (action === 'restore') {
+      if (res.restored && res.state) {
+        hydrateFromState(res.state);
+        showToast(t('devToastRestored'));
+      } else {
+        showToast(t('devToastNoBackup'));
+      }
+      return;
+    }
+    if (!res.state) return;
+    if (action === 'reset_state') {
+      hydrateFromState(res.state);
+      showToast(t('devToastReset'));
+      return;
+    }
+    appState = res.state;
+    refreshStatsUI();
+    if (appState.inventory?.equipped) {
+      scene3d.applyDecor(appState.inventory.equipped);
+    }
+    renderCurrentFrame();
+    if (res.dogUnlocked) {
+      showToast(t('dogUnlockedToast'));
+    } else if (res.leveledUp) {
+      const names = appState.settings.lang === 'en' ? 'Companions' : 'Companheiros';
+      showToast(t('toastLevelUp', { companions: names }));
+    } else {
+      showToast(t('devToastDone'));
+    }
+  });
 });
 
 btnPin.addEventListener('click', async () => {

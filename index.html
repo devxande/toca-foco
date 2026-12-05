@@ -244,6 +244,57 @@
           <span class="section-label" data-i18n="shortcutsLabel">Atalhos globais</span>
           <span class="shortcuts-text" data-i18n="shortcutsText">Ctrl+Alt+P (Focar/Pausar) · Ctrl+Alt+R (Mostrar/Ocultar)</span>
         </div>
+
+        <button id="btn-open-dev" class="seg-btn" data-i18n="devOpenBtn">🧪 Painel de Teste (Ctrl+Shift+D)</button>
+      </div>
+    </section>
+
+    <!-- Dev / Sandbox Test Drawer (Ctrl+Shift+D) -->
+    <section id="drawer-dev" class="drawer hidden" aria-label="Test Panel">
+      <header class="drawer-header">
+        <span data-i18n="devDrawerTitle">🧪 Painel de Teste (Sandbox)</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+
+      <div class="drawer-body">
+        <div id="dev-backup-status" class="dev-note">Backup automático antes do 1º teste</div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="devSectionPomo">Pomodoro & Avatar</span>
+          <div class="dev-grid">
+            <button id="btn-dev-fast-pomo" class="seg-btn dev-btn" data-i18n="devFastPomoBtn">⏱️ Foco rápido (5s)</button>
+            <button id="btn-dev-idle-walk" class="seg-btn dev-btn" data-i18n="devNextIdleBtn">🚶 Caminhar agora</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="devSectionProgress">Progresso & Conquistas</span>
+          <div class="dev-grid">
+            <button class="seg-btn dev-btn" data-dev-action="add_coins" data-i18n="devAddCoinsBtn">🪙 +500 Moedas</button>
+            <button class="seg-btn dev-btn" data-dev-action="simulate_session_25" data-i18n="devSim25Btn">✅ +25m Foco</button>
+            <button class="seg-btn dev-btn" data-dev-action="simulate_session_120" data-i18n="devSim120Btn">⚡ +2h Foco</button>
+            <button class="seg-btn dev-btn" data-dev-action="unlock_dog" data-i18n="devUnlockDogBtn">🐕 Desbloquear Cão (10h)</button>
+            <button class="seg-btn dev-btn" data-dev-action="cycle_stage" data-i18n="devCycleStageBtn">🌱 Evoluir Nv. (1→4)</button>
+            <button class="seg-btn dev-btn" data-dev-action="seed_heatmap" data-i18n="devSeedHeatmapBtn">📊 Preencher Heatmap</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="devSectionCare">Companheiros & Desgaste</span>
+          <div class="dev-grid">
+            <button class="seg-btn dev-btn" data-dev-action="simulate_absence" data-i18n="devSimAbsenceBtn">🥀 Simular Ausência</button>
+            <button class="seg-btn dev-btn" data-dev-action="heal_companions" data-i18n="devHealBtn">💚 Alegrar Pets/Planta</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="devSectionSave">Save & Backup</span>
+          <div class="dev-grid">
+            <button class="seg-btn dev-btn" data-dev-action="backup" data-i18n="devBackupBtn">💾 Salvar Backup</button>
+            <button class="seg-btn dev-btn" data-dev-action="restore" data-i18n="devRestoreBtn">↩️ Restaurar Backup</button>
+          </div>
+          <button class="seg-btn dev-btn danger" data-dev-action="reset_state" data-i18n="devResetBtn">🗑️ Zerar Save</button>
+        </div>
       </div>
     </section>
 

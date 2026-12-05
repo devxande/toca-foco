@@ -395,6 +395,114 @@ function buyShopItem(state, itemId) {
   return { ok: true, item, state };
 }
 
+function applyDevAction(state, action, now = new Date()) {
+  if (!state) return { state: createDefaultState() };
+
+  switch (action) {
+    case 'add_coins': {
+      state.economy.coins += 500;
+      return { state, credited: false, coinsEarned: 500, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'simulate_session_25': {
+      return recordFocusSession(state, {
+        minutes: 25,
+        completed: true,
+        task: 'Teste 25m',
+        endedAt: now.toISOString(),
+      });
+    }
+    case 'simulate_session_120': {
+      return recordFocusSession(state, {
+        minutes: 120,
+        completed: true,
+        task: 'Teste 2h',
+        endedAt: now.toISOString(),
+      });
+    }
+    case 'unlock_dog': {
+      const missing = Math.max(0, DOG_UNLOCK_MINUTES - (state.economy.totalFocusMinutes || 0));
+      if (missing > 0) {
+        return recordFocusSession(state, {
+          minutes: missing,
+          completed: true,
+          task: 'Desbloqueio 10h',
+          endedAt: now.toISOString(),
+        });
+      }
+      const wasUnlocked = Boolean(state.companions.dog.unlocked);
+      state.companions.dog.unlocked = true;
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: !wasUnlocked };
+    }
+    case 'cycle_stage': {
+      const stageXp = [0, 60, 240, 600];
+      const nextStage = (state.companions.cat.stage % 4) + 1;
+      const targetXp = stageXp[nextStage - 1];
+      state.companions.cat.stage = nextStage;
+      state.companions.cat.xp = targetXp;
+      state.companions.plant.stage = nextStage;
+      state.companions.plant.xp = targetXp;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.stage = nextStage;
+        state.companions.dog.xp = targetXp;
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: true, dogUnlocked: false, stage: nextStage };
+    }
+    case 'simulate_absence': {
+      state.companions.lastActiveDate = toLocalDateStr(new Date(now.getTime() - 6 * DAY_MS));
+      state.companions.cat.mood = 'bored';
+      state.companions.plant.wilted = true;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.mood = 'bored';
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'heal_companions': {
+      state.companions.lastActiveDate = toLocalDateStr(now);
+      state.companions.cat.mood = 'happy';
+      state.companions.plant.wilted = false;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.mood = 'happy';
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'seed_heatmap': {
+      const offsets = [
+        [0, 50], [1, 25], [2, 95], [3, 60], [5, 110], [6, 30], [8, 75],
+        [10, 45], [12, 120], [15, 25], [18, 65], [21, 90], [24, 40], [27, 80],
+      ];
+      let coinsEarned = 0;
+      let xpGain = 0;
+      let leveledUp = false;
+      let dogUnlocked = false;
+      for (const [daysAgo, mins] of offsets) {
+        const d = new Date(now.getTime() - daysAgo * DAY_MS);
+        const res = recordFocusSession(state, {
+          minutes: mins,
+          completed: true,
+          task: `Seed -${daysAgo}d`,
+          endedAt: d.toISOString(),
+        });
+        coinsEarned += res.coinsEarned || 0;
+        xpGain += res.xpGain || 0;
+        if (res.leveledUp) leveledUp = true;
+        if (res.dogUnlocked) dogUnlocked = true;
+      }
+      return { state, credited: true, coinsEarned, xpGain, leveledUp, dogUnlocked };
+    }
+    case 'reset_state': {
+      const fresh = createDefaultState();
+      if (state.settings) {
+        fresh.settings.lang = state.settings.lang || 'pt-BR';
+        fresh.settings.mode = state.settings.mode || '2x';
+        fresh.settings.pixelMode = state.settings.pixelMode !== false;
+      }
+      return { state: fresh, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false, reset: true };
+    }
+    default:
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+  }
+}
+
 function equipShopItem(state, itemId) {
   const item = SHOP_CATALOG.find((x) => x.id === itemId);
   if (!item) {
@@ -405,6 +513,114 @@ function equipShopItem(state, itemId) {
   }
   state.inventory.equipped[item.slot] = item.id;
   return { ok: true, item, state };
+}
+
+function applyDevAction(state, action, now = new Date()) {
+  if (!state) return { state: createDefaultState() };
+
+  switch (action) {
+    case 'add_coins': {
+      state.economy.coins += 500;
+      return { state, credited: false, coinsEarned: 500, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'simulate_session_25': {
+      return recordFocusSession(state, {
+        minutes: 25,
+        completed: true,
+        task: 'Teste 25m',
+        endedAt: now.toISOString(),
+      });
+    }
+    case 'simulate_session_120': {
+      return recordFocusSession(state, {
+        minutes: 120,
+        completed: true,
+        task: 'Teste 2h',
+        endedAt: now.toISOString(),
+      });
+    }
+    case 'unlock_dog': {
+      const missing = Math.max(0, DOG_UNLOCK_MINUTES - (state.economy.totalFocusMinutes || 0));
+      if (missing > 0) {
+        return recordFocusSession(state, {
+          minutes: missing,
+          completed: true,
+          task: 'Desbloqueio 10h',
+          endedAt: now.toISOString(),
+        });
+      }
+      const wasUnlocked = Boolean(state.companions.dog.unlocked);
+      state.companions.dog.unlocked = true;
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: !wasUnlocked };
+    }
+    case 'cycle_stage': {
+      const stageXp = [0, 60, 240, 600];
+      const nextStage = (state.companions.cat.stage % 4) + 1;
+      const targetXp = stageXp[nextStage - 1];
+      state.companions.cat.stage = nextStage;
+      state.companions.cat.xp = targetXp;
+      state.companions.plant.stage = nextStage;
+      state.companions.plant.xp = targetXp;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.stage = nextStage;
+        state.companions.dog.xp = targetXp;
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: true, dogUnlocked: false, stage: nextStage };
+    }
+    case 'simulate_absence': {
+      state.companions.lastActiveDate = toLocalDateStr(new Date(now.getTime() - 6 * DAY_MS));
+      state.companions.cat.mood = 'bored';
+      state.companions.plant.wilted = true;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.mood = 'bored';
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'heal_companions': {
+      state.companions.lastActiveDate = toLocalDateStr(now);
+      state.companions.cat.mood = 'happy';
+      state.companions.plant.wilted = false;
+      if (state.companions.dog.unlocked) {
+        state.companions.dog.mood = 'happy';
+      }
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+    }
+    case 'seed_heatmap': {
+      const offsets = [
+        [0, 50], [1, 25], [2, 95], [3, 60], [5, 110], [6, 30], [8, 75],
+        [10, 45], [12, 120], [15, 25], [18, 65], [21, 90], [24, 40], [27, 80],
+      ];
+      let coinsEarned = 0;
+      let xpGain = 0;
+      let leveledUp = false;
+      let dogUnlocked = false;
+      for (const [daysAgo, mins] of offsets) {
+        const d = new Date(now.getTime() - daysAgo * DAY_MS);
+        const res = recordFocusSession(state, {
+          minutes: mins,
+          completed: true,
+          task: `Seed -${daysAgo}d`,
+          endedAt: d.toISOString(),
+        });
+        coinsEarned += res.coinsEarned || 0;
+        xpGain += res.xpGain || 0;
+        if (res.leveledUp) leveledUp = true;
+        if (res.dogUnlocked) dogUnlocked = true;
+      }
+      return { state, credited: true, coinsEarned, xpGain, leveledUp, dogUnlocked };
+    }
+    case 'reset_state': {
+      const fresh = createDefaultState();
+      if (state.settings) {
+        fresh.settings.lang = state.settings.lang || 'pt-BR';
+        fresh.settings.mode = state.settings.mode || '2x';
+        fresh.settings.pixelMode = state.settings.pixelMode !== false;
+      }
+      return { state: fresh, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false, reset: true };
+    }
+    default:
+      return { state, credited: false, coinsEarned: 0, xpGain: 0, leveledUp: false, dogUnlocked: false };
+  }
 }
 
 function tryReadJson(targetPath) {
@@ -452,6 +668,7 @@ module.exports = {
   getShopCatalog,
   buyShopItem,
   equipShopItem,
+  applyDevAction,
   loadState,
   saveStateAtomic,
 };

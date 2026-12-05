@@ -85,6 +85,19 @@ export class PomodoroTimer {
     this.emitTick();
   }
 
+  startQuickTest(seconds = 5, nowMs = Date.now()) {
+    const dur = Math.max(1, Number(seconds) || 5);
+    this.phase = 'focus';
+    this.remainingSec = dur;
+    this.focusElapsedSec = 0;
+    this.sessionStartedAt = new Date(nowMs - dur * 1000).toISOString();
+    this.running = true;
+    this.lastTickMs = nowMs;
+    this.targetEndMs = nowMs + dur * 1000;
+    this.emitState();
+    this.emitTick();
+  }
+
   pause(nowMs = Date.now()) {
     if (!this.running) return;
     this.syncElapsed(nowMs);

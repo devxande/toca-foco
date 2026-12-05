@@ -20,6 +20,7 @@ const {
   getShopCatalog,
   buyShopItem,
   equipShopItem,
+  applyDevAction,
 } = require('./src/storage');
 
 const MODES = {
@@ -550,6 +551,33 @@ app.whenReady().then(() => {
     const res = equipShopItem(appState, itemId);
     if (res.ok) persistState();
     return res;
+  });
+
+  const devBackupPath = path.join(app.getPath('userData'), 'state.dev-backup.json');
+  ipcMain.handle('dev:action', (_event, action) => {
+    if (action === 'status') {
+      return { ok: true, hasBackup: fs.existsSync(devBackupPath), state: appState };
+    }
+    if (action === 'backup') {
+      saveStateAtomic(devBackupPath, appState);
+      return { ok: true, hasBackup: true, state: appState };
+    }
+    if (action === 'restore') {
+      if (!fs.existsSync(devBackupPath)) {
+        return { ok: false, restored: false, hasBackup: false, state: appState };
+      }
+      appState = loadState(devBackupPath);
+      persistState();
+      return { ok: true, restored: true, hasBackup: true, state: appState };
+    }
+
+    if (!fs.existsSync(devBackupPath)) {
+      saveStateAtomic(devBackupPath, appState);
+    }
+    const res = applyDevAction(appState, action);
+    appState = res.state;
+    persistState();
+    return { ok: true, ...res, hasBackup: true, state: appState };
   });
 
   ipcMain.on('app:notify', (_event, { title, body }) => {

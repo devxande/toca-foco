@@ -1323,6 +1323,16 @@ export class RoomScene3D {
     }
   }
 
+  triggerIdleWalk() {
+    if (this.isFocusing) return false;
+    const current = this.avatarPose === 'walking' ? this.walkTargetPose : this.avatarPose;
+    const choices = IDLE_STATION_KEYS.filter((k) => k !== current);
+    const nextStation = choices[Math.floor(Math.random() * choices.length)] || 'window';
+    this.idleSwitchTimer = 26 + Math.random() * 14;
+    this.startWalkTo(nextStation);
+    return true;
+  }
+
   startWalkTo(targetPose) {
     if (!this.avatarGroup || !AVATAR_STATIONS[targetPose]) return;
     const fromPose = this.avatarPose;

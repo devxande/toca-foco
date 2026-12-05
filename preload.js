@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('platform', {
   getShopCatalog: () => ipcRenderer.invoke('shop:catalog'),
   buyItem: (itemId) => ipcRenderer.invoke('shop:buy', itemId),
   equipItem: (itemId) => ipcRenderer.invoke('shop:equip', itemId),
+  devAction: (action) => ipcRenderer.invoke('dev:action', action),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
