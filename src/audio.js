@@ -97,6 +97,7 @@ export class CozyAudioEngine {
     this.chordTimer = null;
     this.chordStep = 0;
     this.ambientTimers = [];
+    this.localMusicMuted = false;
     this.onTrackChange = null;
   }
 
@@ -435,11 +436,13 @@ export class CozyAudioEngine {
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
       this.masterGain.gain.linearRampToValueAtTime(0.9, now + 0.6);
 
-      const track = this.getCurrentTrack();
-      if (track.type === 'file') {
-        this.playFileTrack(track, 0.7);
-      } else {
-        this.startChordLoop();
+      if (!this.localMusicMuted) {
+        const track = this.getCurrentTrack();
+        if (track.type === 'file') {
+          this.playFileTrack(track, 0.7);
+        } else {
+          this.startChordLoop();
+        }
       }
     } else {
       this.playing = false;
@@ -459,7 +462,7 @@ export class CozyAudioEngine {
     this.chordStep = 0;
 
     const track = this.getCurrentTrack();
-    if (this.ctx && this.playing) {
+    if (this.ctx && this.playing && !this.localMusicMuted) {
       if (track.type === 'file') {
         this.playFileTrack(track, 1.5);
       } else {
@@ -476,6 +479,30 @@ export class CozyAudioEngine {
     return track;
   }
 
+  setLocalMusicMuted(muted) {
+    this.localMusicMuted = Boolean(muted);
+    if (!this.ctx || !this.musicGain) return;
+    const now = this.ctx.currentTime;
+    if (this.localMusicMuted) {
+      this.stopChordLoop();
+      this.fadeOutDecks(0.35);
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(Math.max(0.0001, this.musicGain.gain.value), now);
+      this.musicGain.gain.linearRampToValueAtTime(0.0001, now + 0.25);
+    } else {
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.linearRampToValueAtTime(this.musicVolume * 0.65, now + 0.25);
+      if (this.playing) {
+        const track = this.getCurrentTrack();
+        if (track.type === 'file') {
+          this.playFileTrack(track, 0.7);
+        } else {
+          this.startChordLoop();
+        }
+      }
+    }
+  }
+
   nextTrack() {
     return this.setTrack(this.trackIndex + 1);
   }
@@ -490,7 +517,7 @@ export class CozyAudioEngine {
 
   setMusicVolume(val) {
     this.musicVolume = Math.max(0, Math.min(1, Number(val) || 0));
-    if (!this.ctx || !this.musicGain) return;
+    if (!this.ctx || !this.musicGain || this.localMusicMuted) return;
     const now = this.ctx.currentTime;
     this.musicGain.gain.cancelScheduledValues(now);
     this.musicGain.gain.linearRampToValueAtTime(this.musicVolume * 0.65, now + 0.15);

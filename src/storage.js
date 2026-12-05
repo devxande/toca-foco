@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DOG_UNLOCK_MINUTES = 600; // 10 hours of accumulated focus
 
@@ -80,6 +80,7 @@ function createDefaultState() {
       cyclesBeforeLongBreak: 4,
       notifyWindows: true,
       notifySound: true,
+      reducedMotion: false,
       windowPos: null,
       weather: {
         mode: 'manual',
@@ -89,6 +90,8 @@ function createDefaultState() {
         cached: null,
       },
       audio: {
+        musicSource: 'local',
+        embedUrl: '',
         musicVolume: 0.55,
         ambientMaster: 0.7,
         trackIndex: 0,
@@ -170,6 +173,12 @@ function deepMergeDefaults(saved) {
   merged.settings.restDays = Array.isArray(merged.settings.restDays)
     ? Array.from(new Set(merged.settings.restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)))
     : [0, 6];
+
+  merged.settings.reducedMotion = Boolean(merged.settings.reducedMotion);
+  merged.settings.audio.musicSource = merged.settings.audio.musicSource === 'embed' ? 'embed' : 'local';
+  merged.settings.audio.embedUrl = typeof merged.settings.audio.embedUrl === 'string'
+    ? merged.settings.audio.embedUrl.slice(0, 300)
+    : '';
 
   const validConditions = new Set(['clear', 'cloudy', 'rain', 'snow']);
   const validSeasons = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);

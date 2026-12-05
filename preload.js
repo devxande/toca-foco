@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('platform', {
   buyItem: (itemId) => ipcRenderer.invoke('shop:buy', itemId),
   equipItem: (itemId) => ipcRenderer.invoke('shop:equip', itemId),
   devAction: (action) => ipcRenderer.invoke('dev:action', action),
+  getAppInfo: () => ipcRenderer.invoke('app:info'),
+  exportSave: () => ipcRenderer.invoke('state:export'),
+  importSave: () => ipcRenderer.invoke('state:import'),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),

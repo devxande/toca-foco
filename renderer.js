@@ -4,6 +4,7 @@ import { CozyAudioEngine, AMBIENT_CHANNELS } from './src/audio.js';
 import { PomodoroTimer } from './src/pomodoro.js';
 import { initI18n, setLang, t, applyTranslations } from './src/i18n.js';
 import { resolveSeason, searchCities, fetchCurrentWeather } from './src/weather.js';
+import { parseMediaEmbedUrl } from './src/embed.js';
 import {
   toLocalDateStr,
   computeStatsSummary,
@@ -29,6 +30,9 @@ const platform = window.platform || {
   buyItem: async () => ({ ok: false }),
   equipItem: async () => ({ ok: false }),
   devAction: async () => ({ ok: false }),
+  getAppInfo: async () => ({ isPackaged: false, version: '0.1.0' }),
+  exportSave: async () => ({ ok: false, canceled: true }),
+  importSave: async () => ({ ok: false, canceled: true }),
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
@@ -102,6 +106,15 @@ const kpiStreakEl = document.getElementById('kpi-streak');
 const dogProgressChipEl = document.getElementById('dog-progress-chip');
 const heatmapGridEl = document.getElementById('heatmap-grid');
 const recentSessionsListEl = document.getElementById('recent-sessions-list');
+const musicSourceButtons = Array.from(document.querySelectorAll('[data-music-source]'));
+const musicLocalBox = document.getElementById('music-local-box');
+const musicEmbedBox = document.getElementById('music-embed-box');
+const inputEmbedUrl = document.getElementById('input-embed-url');
+const btnEmbedLoad = document.getElementById('btn-embed-load');
+const btnEmbedClear = document.getElementById('btn-embed-clear');
+const embedStatusEl = document.getElementById('embed-status');
+const embedFrameWrap = document.getElementById('embed-frame-wrap');
+const embedIframe = document.getElementById('embed-iframe');
 const trackTitleEl = document.getElementById('track-title');
 const btnTrackPrev = document.getElementById('btn-track-prev');
 const btnTrackNext = document.getElementById('btn-track-next');
@@ -123,6 +136,9 @@ const chkAutoStart = document.getElementById('chk-autostart');
 const chkNotifyWin = document.getElementById('chk-notify-win');
 const chkNotifySound = document.getElementById('chk-notify-sound');
 const chkVacation = document.getElementById('chk-vacation');
+const chkReducedMotion = document.getElementById('chk-reduced-motion');
+const btnExportSave = document.getElementById('btn-export-save');
+const btnImportSave = document.getElementById('btn-import-save');
 const restDayButtons = Array.from(document.querySelectorAll('.rest-day'));
 const weatherModeButtons = Array.from(document.querySelectorAll('[data-weather-mode]'));
 const weatherAutoBox = document.getElementById('weather-auto-box');
@@ -145,6 +161,8 @@ let shopCatalog = [];
 let activeShopSlot = 'all';
 let currentMode = '2x';
 let isPixelMode = true;
+let isReducedMotion = false;
+let currentMusicSource = 'local';
 let isOrbiting = false;
 let isWindowVisible = true;
 let frameIndex = 0;
@@ -304,12 +322,15 @@ async function runCitySearch() {
 }
 
 function getFrameIntervalMs() {
+  if (isReducedMotion && !isOrbiting && !scene3d.isWalking()) {
+    return 1000 / 6;
+  }
   const fps = (scene3d.isWalking() || isOrbiting || !isPixelMode) ? 24 : 12;
   return 1000 / fps;
 }
 
 function updateFpsBadge() {
-  const fps = !isPixelMode ? 24 : 12;
+  const fps = isReducedMotion ? 6 : (!isPixelMode ? 24 : 12);
   fpsBadge.textContent = `${isPixelMode ? 'Pixel 3D' : '3D HD'} · ${fps} fps`;
 }
 
@@ -633,10 +654,10 @@ function applyPixelMode(enabled, persist = true) {
 }
 
 function openDrawer(drawerEl) {
-  const wasOpen = !drawerEl.classList.contains('hidden');
+  const wasOpen = !drawerEl.classList.contains('hidden') && !drawerEl.classList.contains('keep-alive-hidden');
   closeDrawers();
   if (!wasOpen) {
-    drawerEl.classList.remove('hidden');
+    drawerEl.classList.remove('hidden', 'keep-alive-hidden');
     drawerBackdrop.classList.remove('hidden');
     document.body.classList.add('drawer-open');
     btnMixer.classList.toggle('active', drawerEl === drawerMixer);
@@ -658,7 +679,9 @@ function openDrawer(drawerEl) {
 }
 
 function closeDrawers() {
-  drawerMixer.classList.add('hidden');
+  const keepMixerAlive = currentMusicSource === 'embed' && Boolean(embedIframe.getAttribute('src'));
+  drawerMixer.classList.toggle('hidden', !keepMixerAlive);
+  drawerMixer.classList.toggle('keep-alive-hidden', keepMixerAlive);
   drawerSettings.classList.add('hidden');
   drawerShop.classList.add('hidden');
   drawerStats.classList.add('hidden');
@@ -669,6 +692,75 @@ function closeDrawers() {
   btnSettings.classList.remove('active');
   btnShop.classList.remove('active');
   btnStats.classList.remove('active');
+}
+
+function applyReducedMotion(enabled, persist = true) {
+  isReducedMotion = Boolean(enabled);
+  scene3d.setReducedMotion(isReducedMotion);
+  updateFpsBadge();
+  if (persist) {
+    platform.updateSettings({ reducedMotion: isReducedMotion });
+  }
+  renderCurrentFrame();
+}
+
+function applyMusicSource(source, persist = true) {
+  currentMusicSource = source === 'embed' ? 'embed' : 'local';
+  musicSourceButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.musicSource === currentMusicSource);
+  });
+  musicLocalBox.classList.toggle('hidden', currentMusicSource === 'embed');
+  musicEmbedBox.classList.toggle('hidden', currentMusicSource !== 'embed');
+  const hasEmbed = Boolean(embedIframe.getAttribute('src'));
+  audio.setLocalMusicMuted(currentMusicSource === 'embed' && hasEmbed);
+  if (persist) {
+    platform.updateSettings({ audio: { musicSource: currentMusicSource } });
+  }
+}
+
+function loadEmbedUrl(rawUrl, persist = true, showFeedback = true) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    embedIframe.removeAttribute('src');
+    embedFrameWrap.classList.add('hidden');
+    embedStatusEl.textContent = t('embedHint');
+    audio.setLocalMusicMuted(false);
+    return false;
+  }
+  const parsed = parseMediaEmbedUrl(trimmed);
+  if (!parsed.ok) {
+    embedStatusEl.textContent = t('embedInvalidUrl');
+    if (showFeedback) showToast(t('embedInvalidUrl'));
+    return false;
+  }
+  inputEmbedUrl.value = parsed.normalizedInput;
+  embedIframe.src = parsed.embedUrl;
+  embedFrameWrap.classList.remove('hidden');
+  embedStatusEl.textContent = t('embedActiveLabel', { label: parsed.label });
+  audio.setLocalMusicMuted(currentMusicSource === 'embed');
+  if (persist) {
+    platform.updateSettings({
+      audio: {
+        musicSource: 'embed',
+        embedUrl: parsed.normalizedInput,
+      },
+    });
+  }
+  if (showFeedback) {
+    showToast(t('embedLoadedToast', { label: parsed.label }));
+  }
+  return true;
+}
+
+function clearEmbedUrl(persist = true) {
+  inputEmbedUrl.value = '';
+  embedIframe.removeAttribute('src');
+  embedFrameWrap.classList.add('hidden');
+  embedStatusEl.textContent = t('embedHint');
+  audio.setLocalMusicMuted(false);
+  if (persist) {
+    platform.updateSettings({ audio: { embedUrl: '' } });
+  }
 }
 
 function updateDevBackupStatus(hasBackup = devHasBackup) {
@@ -731,6 +823,8 @@ function hydrateFromState(state) {
   chkNotifyWin.checked = Boolean(s.notifyWindows);
   chkNotifySound.checked = Boolean(s.notifySound);
   chkVacation.checked = Boolean(s.vacationMode);
+  chkReducedMotion.checked = Boolean(s.reducedMotion);
+  applyReducedMotion(Boolean(s.reducedMotion), false);
 
   const restSet = new Set(s.restDays || [0, 6]);
   restDayButtons.forEach((btn) => {
@@ -755,6 +849,14 @@ function hydrateFromState(state) {
   presetButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.preset === a.activePreset);
   });
+
+  currentMusicSource = a.musicSource === 'embed' ? 'embed' : 'local';
+  if (a.embedUrl) {
+    loadEmbedUrl(a.embedUrl, false, false);
+  } else {
+    clearEmbedUrl(false);
+  }
+  applyMusicSource(currentMusicSource, false);
 
   applyLanguage(s.lang || 'pt-BR', false);
   if (state.inventory?.equipped) {
@@ -1030,6 +1132,27 @@ taskInputEl.addEventListener('input', () => {
 btnAudio.addEventListener('click', toggleAudio);
 miniAudioToggle.addEventListener('click', toggleAudio);
 
+musicSourceButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    applyMusicSource(btn.dataset.musicSource, true);
+  });
+});
+
+btnEmbedLoad.addEventListener('click', () => {
+  applyMusicSource('embed', false);
+  loadEmbedUrl(inputEmbedUrl.value, true, true);
+});
+inputEmbedUrl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    applyMusicSource('embed', false);
+    loadEmbedUrl(inputEmbedUrl.value, true, true);
+  }
+});
+btnEmbedClear.addEventListener('click', () => {
+  clearEmbedUrl(true);
+  showToast(t('embedClearedToast'));
+});
+
 btnTrackPrev.addEventListener('click', () => {
   audio.prevTrack();
   updateAudioLabels();
@@ -1115,6 +1238,26 @@ chkVacation.addEventListener('change', async () => {
   const next = await platform.updateSettings({ vacationMode: chkVacation.checked });
   if (next) appState = next;
 });
+chkReducedMotion.addEventListener('change', () => {
+  applyReducedMotion(chkReducedMotion.checked, true);
+});
+
+btnExportSave.addEventListener('click', async () => {
+  const res = await platform.exportSave();
+  if (res?.ok) {
+    showToast(t('exportSuccessToast'));
+  }
+});
+
+btnImportSave.addEventListener('click', async () => {
+  const res = await platform.importSave();
+  if (res?.ok && res.state) {
+    hydrateFromState(res.state);
+    showToast(t('importSuccessToast'));
+  } else if (res && !res.canceled) {
+    showToast(t('importErrorToast'));
+  }
+});
 
 restDayButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1187,11 +1330,15 @@ async function boot() {
   audio.onTrackChange = () => updateAudioLabels();
   await audio.loadManifest();
 
-  const [loaded, catalog] = await Promise.all([
+  const [loaded, catalog, appInfo] = await Promise.all([
     platform.loadState(),
     platform.getShopCatalog(),
+    platform.getAppInfo(),
   ]);
   shopCatalog = Array.isArray(catalog) ? catalog : [];
+  if (appInfo?.isPackaged && btnOpenDev) {
+    btnOpenDev.classList.add('hidden');
+  }
 
   if (loaded) {
     hydrateFromState(loaded);

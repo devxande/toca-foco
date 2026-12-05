@@ -32,15 +32,32 @@
       <div class="drawer-body">
         <div class="drawer-section">
           <div class="section-label" data-i18n="musicSection">Música Lo-Fi</div>
-          <div class="track-selector">
-            <button id="btn-track-prev" class="icon-btn">◀</button>
-            <span id="track-title" class="track-title">Chuva na Varanda</span>
-            <button id="btn-track-next" class="icon-btn">▶</button>
+          <div class="seg-group" id="music-source-group">
+            <button class="seg-btn active" data-music-source="local" data-i18n="musicSourceLocal">Faixas locais</button>
+            <button class="seg-btn" data-music-source="embed" data-i18n="musicSourceEmbed">YouTube / Spotify</button>
           </div>
-          <label class="slider-row">
-            <span data-i18n="musicVolume">Volume da música</span>
-            <input id="slider-music" type="range" min="0" max="100" value="55" />
-          </label>
+          <div id="music-local-box" class="weather-subbox">
+            <div class="track-selector">
+              <button id="btn-track-prev" class="icon-btn">◀</button>
+              <span id="track-title" class="track-title">Chuva na Varanda</span>
+              <button id="btn-track-next" class="icon-btn">▶</button>
+            </div>
+            <label class="slider-row">
+              <span data-i18n="musicVolume">Volume da música</span>
+              <input id="slider-music" type="range" min="0" max="100" value="55" />
+            </label>
+          </div>
+          <div id="music-embed-box" class="weather-subbox hidden">
+            <div class="weather-city-row">
+              <input id="input-embed-url" type="text" maxlength="300" placeholder="Cole um link do YouTube ou Spotify..." data-i18n-placeholder="embedPlaceholder" />
+              <button id="btn-embed-load" class="seg-btn" data-i18n="embedLoadBtn">Carregar</button>
+              <button id="btn-embed-clear" class="seg-btn" data-i18n="embedClearBtn">Limpar</button>
+            </div>
+            <div id="embed-status" class="weather-status" data-i18n="embedHint">Toca sem login · misture com chuva, lareira ou café abaixo.</div>
+            <div id="embed-frame-wrap" class="embed-frame-wrap hidden">
+              <iframe id="embed-iframe" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" loading="lazy"></iframe>
+            </div>
+          </div>
         </div>
 
         <div class="drawer-section">
@@ -193,6 +210,10 @@
             <span data-i18n="vacationModeLabel">Modo Férias (congela desgaste)</span>
             <input id="chk-vacation" type="checkbox" />
           </label>
+          <label class="toggle-row">
+            <span data-i18n="reducedMotionLabel">Reduzir animações (economia GPU)</span>
+            <input id="chk-reduced-motion" type="checkbox" />
+          </label>
         </div>
 
         <div class="drawer-section row-between">
@@ -237,6 +258,14 @@
             <button class="seg-btn" data-season-mode="summer" data-i18n="seasonSummer">☀️ Verão</button>
             <button class="seg-btn" data-season-mode="autumn" data-i18n="seasonAutumn">🍂 Outono</button>
             <button class="seg-btn" data-season-mode="winter" data-i18n="seasonWinter">❄️ Inverno</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="backupSectionLabel">Backup manual do Save</span>
+          <div class="seg-group">
+            <button id="btn-export-save" class="seg-btn" data-i18n="exportSaveBtn">Exportar .json</button>
+            <button id="btn-import-save" class="seg-btn" data-i18n="importSaveBtn">Importar .json</button>
           </div>
         </div>
 

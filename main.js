@@ -8,6 +8,9 @@ const {
   screen,
   globalShortcut,
   Notification,
+  dialog,
+  shell,
+  session,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -305,6 +308,8 @@ function createWindow(captureDir) {
     height: initialSize.height,
   });
 
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+
   win = new BrowserWindow({
     x: captureDir ? -2000 : initialBounds.x,
     y: captureDir ? -2000 : initialBounds.y,
@@ -318,6 +323,7 @@ function createWindow(captureDir) {
     show: false,
     useContentSize: true,
     hasShadow: true,
+    ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -329,6 +335,13 @@ function createWindow(captureDir) {
   if (isPinned) {
     win.setAlwaysOnTop(true, 'floating');
   }
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
 
   win.loadFile(path.join(__dirname, 'index.html'));
 
@@ -430,6 +443,25 @@ app.whenReady().then(() => {
 
   savePath = path.join(app.getPath('userData'), 'rumm-foco-save.json');
   appState = loadState(savePath);
+
+  if (session.defaultSession && session.defaultSession.webRequest) {
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      {
+        urls: [
+          'https://*.youtube.com/*',
+          'https://*.youtube-nocookie.com/*',
+          'https://*.googlevideo.com/*',
+        ],
+      },
+      (details, callback) => {
+        const headers = { ...details.requestHeaders };
+        if (!headers.Referer && !headers.referer) {
+          headers.Referer = 'https://www.youtube.com/';
+        }
+        callback({ requestHeaders: headers });
+      }
+    );
+  }
 
   if (!captureDir) {
     applyAutoStartSetting(appState.settings.autoStart);
@@ -578,6 +610,50 @@ app.whenReady().then(() => {
     appState = res.state;
     persistState();
     return { ok: true, ...res, hasBackup: true, state: appState };
+  });
+
+  ipcMain.handle('app:info', () => ({
+    isPackaged: app.isPackaged,
+    version: app.getVersion(),
+  }));
+
+  ipcMain.handle('state:export', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
+      defaultPath: `rumm-foco-backup-${today}.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (canceled || !filePath) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(appState, null, 2), 'utf8');
+      return { ok: true, canceled: false, filePath };
+    } catch (err) {
+      return { ok: false, canceled: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('state:import', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win || undefined, {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (canceled || !Array.isArray(filePaths) || filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      const raw = fs.readFileSync(filePaths[0], 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, canceled: false, error: 'invalid_json' };
+      }
+      appState = deepMergeDefaults(parsed);
+      persistState();
+      return { ok: true, canceled: false, state: appState };
+    } catch {
+      return { ok: false, canceled: false, error: 'invalid_json' };
+    }
   });
 
   ipcMain.on('app:notify', (_event, { title, body }) => {

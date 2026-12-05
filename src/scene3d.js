@@ -236,6 +236,7 @@ export class RoomScene3D {
     this.moodSetting = 'auto';
     this.weatherCondition = 'clear';
     this.seasonKey = 'summer';
+    this.reducedMotion = false;
     this.activeRain = false;
     this.activeSnow = false;
     this.activeCloudy = false;
@@ -439,6 +440,10 @@ export class RoomScene3D {
     const valid = new Set(['spring', 'summer', 'autumn', 'winter']);
     this.seasonKey = valid.has(season) ? season : 'summer';
     this.applySeasonVisuals();
+  }
+
+  setReducedMotion(enabled) {
+    this.reducedMotion = Boolean(enabled);
   }
 
   setAudioPlaying(playing) {
@@ -734,6 +739,51 @@ export class RoomScene3D {
     }
     this.autumnGroup.visible = false;
     this.roomGroup.add(this.autumnGroup);
+
+    // 3c. Cozy seasonal interior sill props (sitting on inner edge of window sill at y = 1.01)
+    this.seasonSpringInterior = new THREE.Group();
+    const budVaseMat = this.toonMat({ color: 0xf4ece1 });
+    const petalPinkMat = this.toonMat({ color: 0xffa6c9 });
+    const petalGoldMat = this.toonMat({ color: 0xffe07d });
+    const stemMat = this.toonMat({ color: 0x5aa64e });
+    this.addBox(this.seasonSpringInterior, 0.12, 0.16, 0.12, budVaseMat, -2.86, 1.09, -0.62);
+    this.addBox(this.seasonSpringInterior, 0.03, 0.14, 0.03, stemMat, -2.86, 1.22, -0.62);
+    this.addBox(this.seasonSpringInterior, 0.08, 0.07, 0.08, petalPinkMat, -2.86, 1.3, -0.64);
+    this.addBox(this.seasonSpringInterior, 0.07, 0.06, 0.07, petalGoldMat, -2.84, 1.27, -0.57);
+    this.seasonSpringInterior.visible = false;
+    this.roomGroup.add(this.seasonSpringInterior);
+
+    this.seasonSummerInterior = new THREE.Group();
+    const miniPotMat = this.toonMat({ color: 0xc97049 });
+    const cactusMat = this.toonMat({ color: 0x4e9e4c });
+    const icedMat = this.toonMat({ color: 0x9adcf7 });
+    this.addBox(this.seasonSummerInterior, 0.11, 0.1, 0.11, miniPotMat, -2.86, 1.06, -0.64);
+    this.addBox(this.seasonSummerInterior, 0.07, 0.15, 0.07, cactusMat, -2.86, 1.18, -0.64);
+    this.addBox(this.seasonSummerInterior, 0.08, 0.12, 0.08, icedMat, -2.85, 1.07, -0.46);
+    this.seasonSummerInterior.visible = true;
+    this.roomGroup.add(this.seasonSummerInterior);
+
+    this.seasonAutumnInterior = new THREE.Group();
+    const pumpkinMat = this.toonMat({ color: 0xd96b27 });
+    const autumnCandleMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0cc,
+      emissive: 0xffb347,
+      emissiveIntensity: 0.9,
+    });
+    this.addBox(this.seasonAutumnInterior, 0.15, 0.13, 0.15, pumpkinMat, -2.86, 1.075, -0.64);
+    this.addBox(this.seasonAutumnInterior, 0.04, 0.05, 0.04, stemMat, -2.86, 1.16, -0.64);
+    this.addBox(this.seasonAutumnInterior, 0.08, 0.11, 0.08, autumnCandleMat, -2.85, 1.065, -0.45);
+    this.seasonAutumnInterior.visible = false;
+    this.roomGroup.add(this.seasonAutumnInterior);
+
+    this.seasonWinterInterior = new THREE.Group();
+    const knitMat = this.toonMat({ color: 0x9c4553 });
+    const knitTrimMat = this.toonMat({ color: 0xf4eadc });
+    this.addBox(this.seasonWinterInterior, 0.18, 0.06, 0.24, knitMat, -2.86, 1.04, -0.64);
+    this.addBox(this.seasonWinterInterior, 0.16, 0.04, 0.2, knitTrimMat, -2.86, 1.08, -0.64);
+    this.addBox(this.seasonWinterInterior, 0.08, 0.13, 0.08, autumnCandleMat, -2.85, 1.075, -0.44);
+    this.seasonWinterInterior.visible = false;
+    this.roomGroup.add(this.seasonWinterInterior);
 
     // 4. Center Woven Rug
     this.rugMat = this.toonMat({ map: rugTex });
@@ -1695,6 +1745,10 @@ export class RoomScene3D {
     if (this.autumnGroup) {
       this.autumnGroup.visible = season === 'autumn' && !isSnowing && !this.activeRain;
     }
+    if (this.seasonSpringInterior) this.seasonSpringInterior.visible = season === 'spring';
+    if (this.seasonSummerInterior) this.seasonSummerInterior.visible = season === 'summer';
+    if (this.seasonAutumnInterior) this.seasonAutumnInterior.visible = season === 'autumn';
+    if (this.seasonWinterInterior) this.seasonWinterInterior.visible = season === 'winter';
   }
 
   applyMoodConfig() {
@@ -1815,6 +1869,19 @@ export class RoomScene3D {
     const hrFrac = (now.getHours() % 12) + minFrac / 60;
     this.clockMinPivot.rotation.z = -(minFrac / 60) * Math.PI * 2;
     this.clockHourPivot.rotation.z = -(hrFrac / 12) * Math.PI * 2;
+
+    if (this.reducedMotion) {
+      if (this.avatarPose === 'walking' && this.walkQueue.length > 0) {
+        const dest = this.walkQueue[this.walkQueue.length - 1];
+        this.avatarGroup.position.set(dest.x, dest.y, dest.z);
+        this.applySeatedPose(this.walkTargetPose);
+      }
+      this.fairyBulbMats.forEach((mat) => {
+        mat.emissiveIntensity = this.activeFairyEmissive || cfg.fairyEmissive || 0;
+      });
+      this.avatarHead.rotation.set(0, 0, 0);
+      return;
+    }
 
     // Autonomous cat: alternates gently between puff nap and rug play when happy
     const boredCat = this.catState.mood === 'bored';
