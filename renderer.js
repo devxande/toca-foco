@@ -111,7 +111,7 @@ let toastTimer = null;
 const startTimeMs = performance.now();
 
 function getFrameIntervalMs() {
-  const fps = (isOrbiting || !isPixelMode) ? 24 : 12;
+  const fps = (scene3d.isWalking() || isOrbiting || !isPixelMode) ? 24 : 12;
   return 1000 / fps;
 }
 
@@ -176,7 +176,7 @@ function updateAudioLabels() {
   trackTitleEl.textContent = audio.getCurrentTrack().title;
 }
 
-function updatePomodoroUI(pomoState) {
+function updatePomodoroUI(pomoState, immediatePose = false) {
   const text = formatTime(pomoState.remainingSec);
   pomoDisplayEl.textContent = text;
   miniTimerEl.textContent = text;
@@ -203,7 +203,7 @@ function updatePomodoroUI(pomoState) {
   miniPomoToggle.textContent = pomoState.running ? '⏸' : '▶';
   miniPomoToggle.classList.toggle('active', pomoState.running);
 
-  scene3d.setFocusActive(pomoState.isFocusing);
+  scene3d.setFocusActive(pomoState.isFocusing, immediatePose);
 }
 
 const pomodoro = new PomodoroTimer({
@@ -352,7 +352,7 @@ function applyLanguage(lang, persist = true) {
   }
   btnPixel.textContent = t(isPixelMode ? 'renderPixel' : 'renderHd');
   updateAudioLabels();
-  updatePomodoroUI(pomodoro.getState());
+  updatePomodoroUI(pomodoro.getState(), true);
   refreshStatsUI();
   if (persist) {
     platform.updateSettings({ lang: chosen });
@@ -724,6 +724,9 @@ document.addEventListener('visibilitychange', () => {
 
 // Boot
 async function boot() {
+  audio.onTrackChange = () => updateAudioLabels();
+  await audio.loadManifest();
+
   const loaded = await platform.loadState();
   if (loaded) {
     hydrateFromState(loaded);
@@ -731,7 +734,7 @@ async function boot() {
     initI18n('pt-BR');
     applyTranslations(document);
     updateAudioLabels();
-    updatePomodoroUI(pomodoro.getState());
+    updatePomodoroUI(pomodoro.getState(), true);
   }
   updateFpsBadge();
   renderCurrentFrame();

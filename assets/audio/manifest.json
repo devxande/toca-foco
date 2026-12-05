@@ -1,6 +1,61 @@
 {
   "schemaVersion": 1,
-  "note": "Asset registry for user-approved CC0 (.ogg) music and ambient loops. Do not bundle unapproved audio files.",
-  "tracks": [],
+  "note": "Curated CC0 1.0 Universal lo-fi tracks verified and saved locally.",
+  "tracks": [
+    {
+      "id": "2am-debug",
+      "title": "2 AM Debug Loop",
+      "genre": "Focus",
+      "file": "assets/audio/tracks/2-am-debug-loop.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2333286,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "brushstrokes-rain",
+      "title": "Brushstrokes and Rain",
+      "genre": "Focus · Rain",
+      "file": "assets/audio/tracks/brushstrokes-and-rain.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 3112494,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "cafe-da-tarde",
+      "title": "Café da Tarde",
+      "genre": "Bossa · Chill",
+      "file": "assets/audio/tracks/cafe-da-tarde.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2640078,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "candlelit-70",
+      "title": "Candlelit at 70 BPM",
+      "genre": "Jazz Lounge",
+      "file": "assets/audio/tracks/candlelit-at-70-bpm.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2534742,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "window-seat",
+      "title": "Window Seat Daydream",
+      "genre": "Chillhop",
+      "file": "assets/audio/tracks/window-seat-daydream.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2805030,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "teacup-fog",
+      "title": "Teacup Morning Fog",
+      "genre": "Zen Lo-Fi",
+      "file": "assets/audio/tracks/teacup-morning-fog.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 3018414,
+      "license": "CC0 1.0 Universal"
+    }
+  ],
   "ambient": {}
 }

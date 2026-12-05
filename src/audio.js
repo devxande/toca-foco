@@ -1,13 +1,15 @@
 /**
- * Web Audio API lo-fi music & 5-channel ambient mixer for Rumm Foco Phase 1.
- * Features seamless crossfaded noise buffers, 3 built-in lo-fi tracks with 1.5s crossfade,
- * 4 presets, completion chime, MediaSession support, and optional CC0 .ogg manifest loading.
+ * Hybrid Web Audio API lo-fi music & 5-channel ambient mixer for Rumm Foco.
+ * Supports real CC0 MP3/OGG tracks loaded from assets/audio/manifest.json with
+ * dual-deck 1.5s crossfade, built-in procedural fallback tracks, 5 seamless ambient
+ * channels, 4 presets, completion chime, and MediaSession integration.
  */
 
 export const LOFI_TRACKS = [
   {
     id: 'varanda',
-    title: 'Chuva na Varanda',
+    title: 'Chuva na Varanda (Synth)',
+    type: 'synth',
     tempoMs: 3600,
     chords: [
       [261.63, 329.63, 392.0, 493.88], // Cmaj7
@@ -18,7 +20,8 @@ export const LOFI_TRACKS = [
   },
   {
     id: 'lisboa',
-    title: 'Café em Lisboa',
+    title: 'Café em Lisboa (Synth)',
+    type: 'synth',
     tempoMs: 3200,
     chords: [
       [293.66, 349.23, 440.0, 523.25], // Dm7
@@ -29,7 +32,8 @@ export const LOFI_TRACKS = [
   },
   {
     id: 'madrugada',
-    title: 'Madrugada de Estudos',
+    title: 'Madrugada de Estudos (Synth)',
+    type: 'synth',
     tempoMs: 4000,
     chords: [
       [246.94, 293.66, 369.99, 440.0], // Bm7
@@ -66,10 +70,12 @@ export class CozyAudioEngine {
     this.ctx = null;
     this.masterGain = null;
     this.musicGain = null;
+    this.synthGain = null;
     this.ambientMasterGain = null;
     this.channelGains = {};
     this.playing = false;
 
+    this.tracks = LOFI_TRACKS.map((tr) => ({ ...tr, type: 'synth' }));
     this.musicVolume = initialConfig.musicVolume ?? 0.55;
     this.ambientMaster = initialConfig.ambientMaster ?? 0.7;
     this.trackIndex = initialConfig.trackIndex ?? 0;
@@ -82,10 +88,40 @@ export class CozyAudioEngine {
       ...(initialConfig.channels || {}),
     };
 
+    this.decks = null;
+    this.deckGains = null;
+    this.activeDeck = 0;
+    this.deckFadeTimers = [null, null];
+    this.pauseAfterFadeTimer = null;
+
     this.chordTimer = null;
     this.chordStep = 0;
     this.ambientTimers = [];
-    this.externalManifest = null;
+    this.onTrackChange = null;
+  }
+
+  async loadManifest(url = './assets/audio/manifest.json') {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return this.tracks;
+      const data = await res.json();
+      if (data && Array.isArray(data.tracks) && data.tracks.length > 0) {
+        const fileTracks = data.tracks
+          .filter((tr) => tr && tr.file && tr.title)
+          .map((tr) => ({
+            ...tr,
+            type: 'file',
+            src: tr.file.startsWith('./') ? tr.file : `./${tr.file}`,
+          }));
+        if (fileTracks.length > 0) {
+          this.tracks = [...fileTracks, ...LOFI_TRACKS.map((tr) => ({ ...tr, type: 'synth' }))];
+          this.trackIndex = ((this.trackIndex % this.tracks.length) + this.tracks.length) % this.tracks.length;
+        }
+      }
+    } catch {
+      // Keep built-in synth tracks if manifest cannot be fetched
+    }
+    return this.tracks;
   }
 
   ensureContext() {
@@ -98,15 +134,44 @@ export class CozyAudioEngine {
     this.masterGain.connect(this.ctx.destination);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicVolume * 0.45;
+    this.musicGain.gain.value = this.musicVolume * 0.65;
     this.musicGain.connect(this.masterGain);
+
+    this.synthGain = this.ctx.createGain();
+    this.synthGain.gain.value = 0.68;
+    this.synthGain.connect(this.musicGain);
 
     this.ambientMasterGain = this.ctx.createGain();
     this.ambientMasterGain.gain.value = this.ambientMaster;
     this.ambientMasterGain.connect(this.masterGain);
 
+    this.initDecks();
     this.setupAmbientChannels();
     this.setupMediaSession();
+  }
+
+  initDecks() {
+    if (typeof Audio === 'undefined') return;
+    this.decks = [new Audio(), new Audio()];
+    this.deckGains = [this.ctx.createGain(), this.ctx.createGain()];
+
+    this.decks.forEach((audioEl, idx) => {
+      audioEl.preload = 'auto';
+      audioEl.loop = false;
+
+      const gain = this.deckGains[idx];
+      gain.gain.value = 0.0001;
+      const srcNode = this.ctx.createMediaElementSource(audioEl);
+      srcNode.connect(gain);
+      gain.connect(this.musicGain);
+
+      audioEl.addEventListener('ended', () => {
+        if (this.playing && this.activeDeck === idx && this.getCurrentTrack().type === 'file') {
+          const next = this.nextTrack();
+          if (this.onTrackChange) this.onTrackChange(next);
+        }
+      });
+    });
   }
 
   createSeamlessNoiseBuffer(seconds, mode = 'brown') {
@@ -137,17 +202,11 @@ export class CozyAudioEngine {
   }
 
   setupAmbientChannels() {
-    // 1. Rain (warm lowpass brown noise)
     this.createLoopingNoiseChannel('rain', 'brown', 4, 'lowpass', 980, 0.5, 0.45);
-    // 2. Fireplace (deep rumble + occasional soft crackle)
     this.createLoopingNoiseChannel('fireplace', 'brown', 4, 'lowpass', 320, 0.7, 0.55);
-    // 3. Cafe (warm midrange murmur)
     this.createLoopingNoiseChannel('cafe', 'pink', 5, 'bandpass', 620, 0.8, 0.32);
-    // 4. Keyboard (soft quiet desk texture + gentle key taps)
     this.createLoopingNoiseChannel('keyboard', 'pink', 3, 'lowpass', 420, 0.5, 0.08);
-    // 5. Birds (subtle airy breeze + periodic soft chirps)
     this.createLoopingNoiseChannel('birds', 'pink', 4, 'highpass', 1800, 0.5, 0.05);
-
     this.startProceduralAccents();
   }
 
@@ -172,7 +231,6 @@ export class CozyAudioEngine {
   }
 
   startProceduralAccents() {
-    // Fireplace soft crackles & keyboard soft taps & morning bird chirps
     const fireTimer = setInterval(() => {
       if (!this.playing || (this.channels.fireplace || 0) < 0.05) return;
       if (Math.random() > 0.45) this.triggerCrackle();
@@ -248,7 +306,9 @@ export class CozyAudioEngine {
 
   playNextChord() {
     if (!this.playing || !this.ctx || this.musicVolume <= 0.01) return;
-    const track = LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
+    const track = this.getCurrentTrack();
+    if (!track || track.type !== 'synth') return;
+
     const now = this.ctx.currentTime;
     const notes = track.chords[this.chordStep % track.chords.length];
     const durSec = track.tempoMs / 1000;
@@ -271,7 +331,7 @@ export class CozyAudioEngine {
 
       osc.connect(filter);
       filter.connect(env);
-      env.connect(this.musicGain);
+      env.connect(this.synthGain);
 
       osc.start(now + idx * 0.045);
       osc.stop(now + durSec + 0.35);
@@ -280,7 +340,8 @@ export class CozyAudioEngine {
 
   startChordLoop() {
     this.stopChordLoop();
-    const track = LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
+    const track = this.getCurrentTrack();
+    if (!track || track.type !== 'synth') return;
     this.playNextChord();
     this.chordTimer = setInterval(() => this.playNextChord(), track.tempoMs);
   }
@@ -292,11 +353,80 @@ export class CozyAudioEngine {
     }
   }
 
+  async playFileTrack(track, fadeSec = 1.5) {
+    if (!this.decks || !this.deckGains) {
+      this.startChordLoop();
+      return;
+    }
+    this.stopChordLoop();
+
+    const prevIdx = this.activeDeck;
+    const nextIdx = prevIdx === 0 ? 1 : 0;
+    this.activeDeck = nextIdx;
+
+    clearTimeout(this.deckFadeTimers[nextIdx]);
+    clearTimeout(this.deckFadeTimers[prevIdx]);
+
+    const nextAudio = this.decks[nextIdx];
+    const prevAudio = this.decks[prevIdx];
+    const nextGain = this.deckGains[nextIdx];
+    const prevGain = this.deckGains[prevIdx];
+
+    nextAudio.src = track.src;
+    nextAudio.currentTime = 0;
+
+    const now = this.ctx.currentTime;
+    nextGain.gain.cancelScheduledValues(now);
+    nextGain.gain.setValueAtTime(0.0001, now);
+    nextGain.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+
+    prevGain.gain.cancelScheduledValues(now);
+    prevGain.gain.setValueAtTime(Math.max(0.0001, prevGain.gain.value), now);
+    prevGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+
+    this.deckFadeTimers[prevIdx] = setTimeout(() => {
+      if (this.activeDeck !== prevIdx) {
+        prevAudio.pause();
+      }
+    }, Math.round(fadeSec * 1000) + 60);
+
+    try {
+      await nextAudio.play();
+    } catch {
+      // Fallback gracefully to synth chords if file playback fails
+      const synthFallback = LOFI_TRACKS[0];
+      if (synthFallback) {
+        this.chordStep = 0;
+        const t2 = this.ctx.currentTime;
+        nextGain.gain.cancelScheduledValues(t2);
+        nextGain.gain.setValueAtTime(0.0001, t2);
+        this.startChordLoop();
+      }
+    }
+  }
+
+  fadeOutDecks(fadeSec = 0.4) {
+    if (!this.decks || !this.deckGains || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.deckGains.forEach((g) => {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+      g.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+    });
+    clearTimeout(this.pauseAfterFadeTimer);
+    this.pauseAfterFadeTimer = setTimeout(() => {
+      if (!this.playing && this.decks) {
+        this.decks.forEach((d) => d.pause());
+      }
+    }, Math.round(fadeSec * 1000) + 40);
+  }
+
   async toggle() {
     this.ensureContext();
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
+    clearTimeout(this.pauseAfterFadeTimer);
 
     const now = this.ctx.currentTime;
     if (!this.playing) {
@@ -304,10 +434,17 @@ export class CozyAudioEngine {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
       this.masterGain.gain.linearRampToValueAtTime(0.9, now + 0.6);
-      this.startChordLoop();
+
+      const track = this.getCurrentTrack();
+      if (track.type === 'file') {
+        this.playFileTrack(track, 0.7);
+      } else {
+        this.startChordLoop();
+      }
     } else {
       this.playing = false;
       this.stopChordLoop();
+      this.fadeOutDecks(0.4);
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
       this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.4);
@@ -317,27 +454,26 @@ export class CozyAudioEngine {
   }
 
   setTrack(idx) {
-    const nextIdx = ((idx % LOFI_TRACKS.length) + LOFI_TRACKS.length) % LOFI_TRACKS.length;
+    const nextIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
     this.trackIndex = nextIdx;
     this.chordStep = 0;
 
-    if (this.ctx && this.musicGain && this.playing) {
-      // Smooth 1.5s crossfade feel via musicGain dip & rise
-      const now = this.ctx.currentTime;
-      const targetGain = this.musicVolume * 0.45;
-      this.musicGain.gain.cancelScheduledValues(now);
-      this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
-      this.musicGain.gain.linearRampToValueAtTime(0.001, now + 0.45);
-      setTimeout(() => {
-        if (!this.playing) return;
+    const track = this.getCurrentTrack();
+    if (this.ctx && this.playing) {
+      if (track.type === 'file') {
+        this.playFileTrack(track, 1.5);
+      } else {
+        this.fadeOutDecks(1.0);
+        const now = this.ctx.currentTime;
+        const targetGain = this.musicVolume * 0.65;
+        this.musicGain.gain.cancelScheduledValues(now);
+        this.musicGain.gain.setValueAtTime(Math.max(0.0001, this.musicGain.gain.value), now);
+        this.musicGain.gain.linearRampToValueAtTime(targetGain, now + 1.0);
         this.startChordLoop();
-        const t2 = this.ctx.currentTime;
-        this.musicGain.gain.cancelScheduledValues(t2);
-        this.musicGain.gain.linearRampToValueAtTime(targetGain, t2 + 1.0);
-      }, 450);
+      }
     }
     this.updateMediaSessionMetadata();
-    return LOFI_TRACKS[this.trackIndex];
+    return track;
   }
 
   nextTrack() {
@@ -349,7 +485,7 @@ export class CozyAudioEngine {
   }
 
   getCurrentTrack() {
-    return LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
+    return this.tracks[this.trackIndex % this.tracks.length] || LOFI_TRACKS[0];
   }
 
   setMusicVolume(val) {
@@ -357,7 +493,7 @@ export class CozyAudioEngine {
     if (!this.ctx || !this.musicGain) return;
     const now = this.ctx.currentTime;
     this.musicGain.gain.cancelScheduledValues(now);
-    this.musicGain.gain.linearRampToValueAtTime(this.musicVolume * 0.45, now + 0.15);
+    this.musicGain.gain.linearRampToValueAtTime(this.musicVolume * 0.65, now + 0.15);
   }
 
   setAmbientMaster(val) {
@@ -389,9 +525,6 @@ export class CozyAudioEngine {
     return { ...this.channels };
   }
 
-  /**
-   * Warm soft chime triad played when a focus or break block completes.
-   */
   async playChime(isBreak = false) {
     this.ensureContext();
     if (this.ctx.state === 'suspended') {
@@ -424,11 +557,17 @@ export class CozyAudioEngine {
       navigator.mediaSession.setActionHandler('pause', () => {
         if (this.playing) this.toggle();
       });
-      navigator.mediaSession.setActionHandler('nexttrack', () => this.nextTrack());
-      navigator.mediaSession.setActionHandler('previoustrack', () => this.prevTrack());
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        const next = this.nextTrack();
+        if (this.onTrackChange) this.onTrackChange(next);
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        const prev = this.prevTrack();
+        if (this.onTrackChange) this.onTrackChange(prev);
+      });
       this.updateMediaSessionMetadata();
     } catch {
-      // Ignore if MediaSession actions are unsupported in headless environments
+      // Ignore if MediaSession actions are unsupported
     }
   }
 

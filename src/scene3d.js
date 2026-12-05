@@ -196,6 +196,32 @@ const OUTLINE_FRAGMENT_SHADER = `
   }
 `;
 
+const DESK_SEAT = { x: 1.14, y: 0.56, z: -1.18, rotY: 0 };
+const SOFA_SEAT = { x: 1.74, y: 0.49, z: 1.48, rotY: Math.PI / 2 };
+
+const PATH_TO_SOFA = [
+  { x: 0.56, y: 0.57, z: -1.12 },
+  { x: 0.72, y: 0.57, z: -0.15 },
+  { x: 1.24, y: 0.57, z: 0.55 },
+  { x: 1.32, y: 0.57, z: 1.48 },
+  { x: SOFA_SEAT.x, y: SOFA_SEAT.y, z: SOFA_SEAT.z },
+];
+
+const PATH_TO_DESK = [
+  { x: 1.32, y: 0.57, z: 1.48 },
+  { x: 1.24, y: 0.57, z: 0.55 },
+  { x: 0.72, y: 0.57, z: -0.15 },
+  { x: 0.56, y: 0.57, z: -1.12 },
+  { x: DESK_SEAT.x, y: DESK_SEAT.y, z: DESK_SEAT.z },
+];
+
+function normalizeAngleDiff(target, current) {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 export class RoomScene3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -203,6 +229,11 @@ export class RoomScene3D {
     this.pixelMode = true;
     this.audioPlaying = false;
     this.isFocusing = false;
+    this.avatarPose = 'sofa';
+    this.walkTargetPose = 'sofa';
+    this.walkQueue = [];
+    this.walkCycle = 0;
+    this.lastElapsedSec = null;
     this.catState = { stage: 1, mood: 'happy' };
     this.plantState = { stage: 1, wilted: false };
     this.displayWidth = 640;
@@ -618,8 +649,8 @@ export class RoomScene3D {
     const p2 = this.addBox(lounge, 0.14, 0.26, 0.32, pillowSageMat, 0.24, 0.43, 0.44);
     p2.rotation.z = 0.22;
 
-    // Low wooden coffee table in front of sofa
-    const tblX = -0.95;
+    // Low wooden coffee table in front of sofa (shifted slightly left for a clean walking corridor)
+    const tblX = -1.16;
     const tblZ = 0.0;
     this.addBox(lounge, 0.68, 0.06, 0.96, woodLightMat, tblX, 0.34, tblZ);
     [[-0.26, -0.38], [-0.26, 0.38], [0.26, -0.38], [0.26, 0.38]].forEach(([tx, tz]) => {
@@ -901,12 +932,20 @@ export class RoomScene3D {
     const pantsMat = this.toonMat({ color: 0x394059 });
     const shoeMat = this.toonMat({ color: 0xf2e9dc });
 
-    // Seated legs + shoes resting on floor
-    this.addBox(this.avatarGroup, 0.42, 0.16, 0.44, pantsMat, 0, 0.08, -0.08);
-    this.addBox(this.avatarGroup, 0.16, 0.42, 0.16, pantsMat, -0.11, -0.18, -0.26);
-    this.addBox(this.avatarGroup, 0.16, 0.42, 0.16, pantsMat, 0.11, -0.18, -0.26);
-    this.addBox(this.avatarGroup, 0.17, 0.1, 0.24, shoeMat, -0.11, -0.45, -0.3);
-    this.addBox(this.avatarGroup, 0.17, 0.1, 0.24, shoeMat, 0.11, -0.45, -0.3);
+    // Seated thighs (hidden while standing/walking) + articulated walking legs
+    this.seatedThighs = this.addBox(this.avatarGroup, 0.42, 0.16, 0.44, pantsMat, 0, 0.08, -0.08);
+
+    this.legLPivot = new THREE.Group();
+    this.legLPivot.position.set(-0.11, 0.08, -0.26);
+    this.addBox(this.legLPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
+    this.addBox(this.legLPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
+    this.avatarGroup.add(this.legLPivot);
+
+    this.legRPivot = new THREE.Group();
+    this.legRPivot.position.set(0.11, 0.08, -0.26);
+    this.addBox(this.legRPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
+    this.addBox(this.legRPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
+    this.avatarGroup.add(this.legRPivot);
 
     this.avatarUpper = new THREE.Group();
     this.avatarUpper.position.set(0, 0.16, 0.02);
@@ -958,30 +997,77 @@ export class RoomScene3D {
 
     this.avatarGroup.add(this.avatarUpper);
     this.roomGroup.add(this.avatarGroup);
-    this.applyFocusPose();
+    this.applySeatedPose('sofa');
   }
 
-  setFocusActive(isFocusing) {
+  isWalking() {
+    return this.avatarPose === 'walking';
+  }
+
+  setFocusActive(isFocusing, immediate = false) {
     this.isFocusing = Boolean(isFocusing);
-    this.applyFocusPose();
-  }
+    const desiredPose = this.isFocusing ? 'desk' : 'sofa';
 
-  applyFocusPose() {
-    if (!this.avatarGroup) return;
-    if (this.isFocusing) {
-      this.avatarGroup.position.set(1.14, 0.56, -1.18);
-      this.avatarGroup.rotation.y = 0;
-      this.avatarBook.visible = false;
-    } else {
-      // Relaxing on the cream mini-sofa reading a book
-      this.avatarGroup.position.set(1.74, 0.44, 1.48);
-      this.avatarGroup.rotation.y = Math.PI / 2;
-      this.avatarBook.visible = true;
-    }
     if (this.laptopLight) {
       const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
       this.laptopLight.intensity = cfg.laptopInt * (this.isFocusing ? 1.2 : 0.75);
     }
+
+    if (immediate) {
+      this.walkQueue = [];
+      this.applySeatedPose(desiredPose);
+      return;
+    }
+
+    if (this.avatarPose === desiredPose && this.walkQueue.length === 0) {
+      return;
+    }
+    if (this.avatarPose === 'walking' && this.walkTargetPose === desiredPose) {
+      return;
+    }
+
+    // Start smooth walk (or reverse smoothly if interrupted mid-walk)
+    this.walkTargetPose = desiredPose;
+    this.avatarPose = 'walking';
+    this.avatarBook.visible = false;
+    this.seatedThighs.visible = false;
+    this.legLPivot.position.set(-0.11, 0.06, 0);
+    this.legRPivot.position.set(0.11, 0.06, 0);
+
+    const fullPath = desiredPose === 'desk' ? PATH_TO_DESK : PATH_TO_SOFA;
+    // If already mid-walk, slice from closest upcoming waypoint to avoid jumping backward
+    if (this.avatarGroup.position.distanceTo(new THREE.Vector3(DESK_SEAT.x, DESK_SEAT.y, DESK_SEAT.z)) > 0.25 &&
+        this.avatarGroup.position.distanceTo(new THREE.Vector3(SOFA_SEAT.x, SOFA_SEAT.y, SOFA_SEAT.z)) > 0.25) {
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      fullPath.forEach((wp, idx) => {
+        const d = Math.hypot(wp.x - this.avatarGroup.position.x, wp.z - this.avatarGroup.position.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = idx;
+        }
+      });
+      this.walkQueue = fullPath.slice(bestIdx).map((p) => ({ ...p }));
+    } else {
+      this.walkQueue = fullPath.map((p) => ({ ...p }));
+    }
+  }
+
+  applySeatedPose(pose) {
+    if (!this.avatarGroup) return;
+    this.avatarPose = pose;
+    this.walkTargetPose = pose;
+    this.walkQueue = [];
+
+    const seat = pose === 'desk' ? DESK_SEAT : SOFA_SEAT;
+    this.avatarGroup.position.set(seat.x, seat.y, seat.z);
+    this.avatarGroup.rotation.y = seat.rotY;
+    this.seatedThighs.visible = true;
+    this.legLPivot.position.set(-0.11, 0.08, -0.26);
+    this.legRPivot.position.set(0.11, 0.08, -0.26);
+    this.legLPivot.rotation.x = 0;
+    this.legRPivot.rotation.x = 0;
+    this.avatarBook.visible = pose === 'sofa';
   }
 
   setCompanions({ cat, plant } = {}) {
@@ -1181,6 +1267,10 @@ export class RoomScene3D {
 
   update(elapsedSec) {
     const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
+    const dt = this.lastElapsedSec === null
+      ? 0.016
+      : Math.min(0.1, Math.max(0.001, elapsedSec - this.lastElapsedSec));
+    this.lastElapsedSec = elapsedSec;
 
     this.currentYaw += (this.targetYaw - this.currentYaw) * 0.18;
     this.currentPitch += (this.targetPitch - this.currentPitch) * 0.18;
@@ -1207,21 +1297,58 @@ export class RoomScene3D {
     const zScale = Math.sin(zCycle * Math.PI) * (boredCat ? 0.6 : 1);
     this.sleepZ.scale.setScalar(Math.max(0.01, zScale));
 
-    if (this.isFocusing) {
-      this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
-      this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
-    } else {
-      // Holding open book calmly while reading on sofa
-      this.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
-      this.armR.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
-    }
-    if (this.audioPlaying) {
-      this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
-      this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;
-    } else {
+    if (this.avatarPose === 'walking' && this.walkQueue.length > 0) {
+      const target = this.walkQueue[0];
+      const dx = target.x - this.avatarGroup.position.x;
+      const dy = target.y - this.avatarGroup.position.y;
+      const dz = target.z - this.avatarGroup.position.z;
+      const horizDist = Math.hypot(dx, dz);
+      const totalDist = Math.hypot(dx, dy, dz);
+
+      if (totalDist < 0.04) {
+        this.avatarGroup.position.set(target.x, target.y, target.z);
+        this.walkQueue.shift();
+        if (this.walkQueue.length === 0) {
+          this.applySeatedPose(this.walkTargetPose);
+        }
+      } else {
+        const step = Math.min(totalDist, 1.85 * dt);
+        this.avatarGroup.position.x += (dx / totalDist) * step;
+        this.avatarGroup.position.y += (dy / totalDist) * step;
+        this.avatarGroup.position.z += (dz / totalDist) * step;
+
+        if (horizDist > 0.01) {
+          const desiredYaw = Math.atan2(-dx, -dz);
+          this.avatarGroup.rotation.y += normalizeAngleDiff(desiredYaw, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
+        }
+
+        this.walkCycle += dt * 10.5;
+        const swing = Math.sin(this.walkCycle);
+        this.legLPivot.rotation.x = swing * 0.48;
+        this.legRPivot.rotation.x = -swing * 0.48;
+        this.armL.rotation.x = -swing * 0.35;
+        this.armR.rotation.x = swing * 0.35;
+        this.avatarUpper.position.y = 0.16 + Math.abs(swing) * 0.045;
+      }
       this.avatarHead.rotation.set(0, 0, 0);
+    } else {
+      const seat = this.avatarPose === 'desk' ? DESK_SEAT : SOFA_SEAT;
+      this.avatarGroup.rotation.y += normalizeAngleDiff(seat.rotY, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
+      if (this.avatarPose === 'desk') {
+        this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
+        this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+      } else {
+        this.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+        this.armR.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+      }
+      if (this.audioPlaying) {
+        this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
+        this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;
+      } else {
+        this.avatarHead.rotation.set(0, 0, 0);
+      }
+      this.avatarUpper.position.y = 0.16 + Math.sin(elapsedSec * 1.8) * 0.008;
     }
-    this.avatarUpper.position.y = 0.16 + Math.sin(elapsedSec * 1.8) * 0.008;
 
     this.steamCubes.forEach((cube, idx) => {
       const t = (elapsedSec * 0.55 + cube.userData.phase) % 1;
