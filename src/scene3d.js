@@ -205,18 +205,21 @@ const AVATAR_STATIONS = {
   sofa: { x: 1.74, y: 0.49, z: 1.48, rotY: Math.PI / 2, seated: true },
   window: { x: -1.82, y: 0.57, z: -0.15, rotY: Math.PI / 2, seated: false },
   plant: { x: -1.58, y: 0.57, z: -1.78, rotY: Math.PI / 4, seated: false },
-  stretch: { x: 0.25, y: 0.57, z: 0.35, rotY: -Math.PI / 4, seated: false },
+  stretch: { x: 0.48, y: 0.57, z: 0.48, rotY: -Math.PI / 4, seated: false },
   bed: { x: -1.25, y: 0.49, z: 1.56, rotY: -Math.PI / 2, seated: true },
 };
 
 const IDLE_STATION_KEYS = ['sofa', 'window', 'plant', 'stretch', 'bed'];
-const HUB_POS = { x: 0.35, y: 0.57, z: -0.05 };
+const HUB_POS = { x: 0.42, y: 0.57, z: 0.32 };
 const DESK_EXIT_POS = { x: 0.56, y: 0.57, z: -1.12 };
 const SOFA_EXIT_POS = { x: 1.32, y: 0.57, z: 1.48 };
 const BED_EXIT_POS = { x: -0.68, y: 0.57, z: 1.56 };
+const NORTH_ENTRY_PASS = { x: 0.54, y: 0.57, z: -1.48 };
+const NORTH_PASS = { x: -0.25, y: 0.57, z: -1.78 };
+const SW_PASS = { x: -0.95, y: 0.57, z: 0.85 };
 
 const CAT_PUFF_POS = { x: -0.38, y: 0.32, z: -0.58 };
-const CAT_RUG_POS = { x: 0.52, y: 0.06, z: -0.12 };
+const CAT_RUG_POS = { x: -0.82, y: 0.06, z: 0.35 };
 const DOG_REST_POS = { x: -0.42, y: 0.06, z: 1.08 };
 const DOG_PLAY_POS = { x: 0.18, y: 0.06, z: 0.72 };
 
@@ -1128,6 +1131,10 @@ export class RoomScene3D {
       waypoints.push({ ...SOFA_EXIT_POS });
     } else if (fromPose === 'bed') {
       waypoints.push({ ...BED_EXIT_POS });
+    } else if (fromPose === 'plant') {
+      waypoints.push({ ...NORTH_PASS }, { ...NORTH_ENTRY_PASS });
+    } else if (fromPose === 'window') {
+      waypoints.push({ ...SW_PASS });
     }
 
     waypoints.push({ ...HUB_POS });
@@ -1138,6 +1145,10 @@ export class RoomScene3D {
       waypoints.push({ ...SOFA_EXIT_POS });
     } else if (toPose === 'bed') {
       waypoints.push({ ...BED_EXIT_POS });
+    } else if (toPose === 'plant') {
+      waypoints.push({ ...NORTH_ENTRY_PASS }, { ...NORTH_PASS });
+    } else if (toPose === 'window') {
+      waypoints.push({ ...SW_PASS });
     }
 
     waypoints.push({ x: target.x, y: target.y, z: target.z });
@@ -1190,11 +1201,54 @@ export class RoomScene3D {
       if (targetPose === 'desk') tail.push({ ...DESK_EXIT_POS });
       else if (targetPose === 'sofa') tail.push({ ...SOFA_EXIT_POS });
       else if (targetPose === 'bed') tail.push({ ...BED_EXIT_POS });
+      else if (targetPose === 'plant') tail.push({ ...NORTH_ENTRY_PASS }, { ...NORTH_PASS });
+      else if (targetPose === 'window') tail.push({ ...SW_PASS });
       tail.push({ x: target.x, y: target.y, z: target.z });
       this.walkQueue = tail;
     } else {
       this.walkQueue = this.buildWalkPath(fromPose, targetPose);
     }
+  }
+
+  computeAvoidedDirection(posX, posZ, dirX, dirZ, targetX, targetZ) {
+    let steerX = dirX;
+    let steerZ = dirZ;
+
+    const obstacles = [
+      { x: CAT_PUFF_POS.x, z: CAT_PUFF_POS.z, r: 0.85 },
+      { x: this.catGroup.position.x, z: this.catGroup.position.z, r: 0.72 },
+    ];
+    if (this.dogGroup && this.dogGroup.visible) {
+      obstacles.push({ x: this.dogGroup.position.x, z: this.dogGroup.position.z, r: 0.72 });
+    }
+
+    for (const obs of obstacles) {
+      const targetDist = Math.hypot(targetX - obs.x, targetZ - obs.z);
+      if (targetDist < obs.r * 0.7) continue;
+
+      const offX = posX - obs.x;
+      const offZ = posZ - obs.z;
+      const dist = Math.hypot(offX, offZ);
+      if (dist > 0.001 && dist < obs.r) {
+        const nx = offX / dist;
+        const nz = offZ / dist;
+        const strength = (obs.r - dist) / obs.r;
+
+        // Tangent aligned with desired forward direction so the avatar curves cleanly around
+        let tx = -nz;
+        let tz = nx;
+        if (tx * dirX + tz * dirZ < 0) {
+          tx = -tx;
+          tz = -tz;
+        }
+        steerX += (nx * 1.15 + tx * 1.45) * strength;
+        steerZ += (nz * 1.15 + tz * 1.45) * strength;
+      }
+    }
+
+    const len = Math.hypot(steerX, steerZ);
+    if (len < 0.001) return { x: dirX, z: dirZ };
+    return { x: steerX / len, z: steerZ / len };
   }
 
   applySeatedPose(pose) {
@@ -1620,7 +1674,7 @@ export class RoomScene3D {
       const horizDist = Math.hypot(dx, dz);
       const totalDist = Math.hypot(dx, dy, dz);
 
-      if (totalDist < 0.04) {
+      if (totalDist < 0.05) {
         this.avatarGroup.position.set(target.x, target.y, target.z);
         this.walkQueue.shift();
         if (this.walkQueue.length === 0) {
@@ -1628,12 +1682,30 @@ export class RoomScene3D {
         }
       } else {
         const step = Math.min(totalDist, 1.85 * dt);
-        this.avatarGroup.position.x += (dx / totalDist) * step;
-        this.avatarGroup.position.y += (dy / totalDist) * step;
-        this.avatarGroup.position.z += (dz / totalDist) * step;
+        let moveX = dx / totalDist;
+        const moveY = dy / totalDist;
+        let moveZ = dz / totalDist;
 
         if (horizDist > 0.01) {
-          const desiredYaw = Math.atan2(-dx, -dz);
+          const steered = this.computeAvoidedDirection(
+            this.avatarGroup.position.x,
+            this.avatarGroup.position.z,
+            dx / horizDist,
+            dz / horizDist,
+            target.x,
+            target.z
+          );
+          const horizRatio = horizDist / totalDist;
+          moveX = steered.x * horizRatio;
+          moveZ = steered.z * horizRatio;
+        }
+
+        this.avatarGroup.position.x += moveX * step;
+        this.avatarGroup.position.y += moveY * step;
+        this.avatarGroup.position.z += moveZ * step;
+
+        if (horizDist > 0.01) {
+          const desiredYaw = Math.atan2(-moveX, -moveZ);
           this.avatarGroup.rotation.y += normalizeAngleDiff(desiredYaw, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
         }
 
