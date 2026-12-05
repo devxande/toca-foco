@@ -3,58 +3,225 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rumm Foco — Fase 0</title>
+  <title>Rumm Foco</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="mode-2x">
   <div id="app">
     <canvas id="scene-canvas" width="320" height="180"></canvas>
 
-    <!-- Corner timer badge shown only when Pomodoro is active and HUD is hidden -->
-    <div id="corner-timer" class="hidden" aria-live="polite">25:00</div>
+    <!-- Passive corner badge when Pomodoro runs and HUD is hidden -->
+    <div id="corner-timer" class="hidden" aria-live="polite">
+      <span id="corner-timer-clock">25:00</span>
+      <span id="corner-timer-task" class="hidden"></span>
+    </div>
+
+    <!-- Brief cozy toast notification -->
+    <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+
+    <!-- Drawer backdrop -->
+    <div id="drawer-backdrop" class="hidden"></div>
+
+    <!-- Mixer Drawer -->
+    <section id="drawer-mixer" class="drawer hidden" aria-label="Audio Mixer">
+      <header class="drawer-header">
+        <span data-i18n="mixerTitle">Áudio & Ambiente</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+
+      <div class="drawer-body">
+        <div class="drawer-section">
+          <div class="section-label" data-i18n="musicSection">Música Lo-Fi</div>
+          <div class="track-selector">
+            <button id="btn-track-prev" class="icon-btn">◀</button>
+            <span id="track-title" class="track-title">Chuva na Varanda</span>
+            <button id="btn-track-next" class="icon-btn">▶</button>
+          </div>
+          <label class="slider-row">
+            <span data-i18n="musicVolume">Volume da música</span>
+            <input id="slider-music" type="range" min="0" max="100" value="55" />
+          </label>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-label" data-i18n="presetsLabel">Presets de clima</div>
+          <div class="preset-grid">
+            <button class="preset-btn" data-preset="rainy_night" data-i18n="presetRainyNight">Noite Chuvosa</button>
+            <button class="preset-btn" data-preset="lisbon_cafe" data-i18n="presetLisbonCafe">Café em Lisboa</button>
+            <button class="preset-btn" data-preset="garden_morning" data-i18n="presetGardenMorning">Manhã no Jardim</button>
+            <button class="preset-btn" data-preset="deep_focus" data-i18n="presetDeepFocus">Foco Profundo</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-label" data-i18n="channelsLabel">Mixer de sons</div>
+          <label class="slider-row">
+            <span data-i18n="ambientMaster">Volume ambiente geral</span>
+            <input id="slider-ambient-master" type="range" min="0" max="100" value="70" />
+          </label>
+          <label class="slider-row">
+            <span data-i18n="channelRain">Chuva</span>
+            <input type="range" min="0" max="100" value="35" data-channel="rain" />
+          </label>
+          <label class="slider-row">
+            <span data-i18n="channelFireplace">Lareira</span>
+            <input type="range" min="0" max="100" value="0" data-channel="fireplace" />
+          </label>
+          <label class="slider-row">
+            <span data-i18n="channelCafe">Café</span>
+            <input type="range" min="0" max="100" value="0" data-channel="cafe" />
+          </label>
+          <label class="slider-row">
+            <span data-i18n="channelKeyboard">Teclado</span>
+            <input type="range" min="0" max="100" value="0" data-channel="keyboard" />
+          </label>
+          <label class="slider-row">
+            <span data-i18n="channelBirds">Pássaros</span>
+            <input type="range" min="0" max="100" value="0" data-channel="birds" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings Drawer -->
+    <section id="drawer-settings" class="drawer hidden" aria-label="Settings">
+      <header class="drawer-header">
+        <span data-i18n="settingsTitle">Configurações</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+
+      <div class="drawer-body">
+        <div class="stats-strip">
+          <span id="stat-today" class="stat-chip">Hoje: 0 min</span>
+          <span id="stat-coins" class="stat-chip">0 moedas</span>
+          <span id="stat-cat" class="stat-chip">Gato Nv.1 · Feliz</span>
+          <span id="stat-plant" class="stat-chip">Planta Nv.1 · Viçosa</span>
+        </div>
+
+        <div class="drawer-section row-between">
+          <span class="section-label" data-i18n="languageLabel">Idioma</span>
+          <div class="pill-group">
+            <button class="pill active" data-lang="pt-BR">PT-BR</button>
+            <button class="pill" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-label" data-i18n="timersLabel">Tempos do Pomodoro (min)</div>
+          <div class="timers-grid">
+            <label class="num-field">
+              <span data-i18n="focusMinLabel">Foco</span>
+              <input id="input-focus-min" type="number" min="1" max="120" value="25" />
+            </label>
+            <label class="num-field">
+              <span data-i18n="shortBreakMinLabel">Pausa</span>
+              <input id="input-short-min" type="number" min="1" max="60" value="5" />
+            </label>
+            <label class="num-field">
+              <span data-i18n="longBreakMinLabel">Pausa longa</span>
+              <input id="input-long-min" type="number" min="1" max="90" value="15" />
+            </label>
+          </div>
+        </div>
+
+        <div class="drawer-section toggles-list">
+          <label class="toggle-row">
+            <span data-i18n="autoStartLabel">Iniciar com o Windows</span>
+            <input id="chk-autostart" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span data-i18n="notifyWindowsLabel">Notificações do Windows</span>
+            <input id="chk-notify-win" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span data-i18n="notifySoundLabel">Som de fim de ciclo</span>
+            <input id="chk-notify-sound" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span data-i18n="vacationModeLabel">Modo Férias (congela desgaste)</span>
+            <input id="chk-vacation" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="drawer-section row-between">
+          <span class="section-label" data-i18n="restDaysLabel">Dias de descanso</span>
+          <div id="rest-days-group" class="pill-group">
+            <button class="pill rest-day" data-day="0">D</button>
+            <button class="pill rest-day" data-day="1">S</button>
+            <button class="pill rest-day" data-day="2">T</button>
+            <button class="pill rest-day" data-day="3">Q</button>
+            <button class="pill rest-day" data-day="4">Q</button>
+            <button class="pill rest-day" data-day="5">S</button>
+            <button class="pill rest-day" data-day="6">S</button>
+          </div>
+        </div>
+
+        <div class="drawer-section shortcuts-box">
+          <span class="section-label" data-i18n="shortcutsLabel">Atalhos globais</span>
+          <span class="shortcuts-text" data-i18n="shortcutsText">Ctrl+Alt+P (Focar/Pausar) · Ctrl+Alt+R (Mostrar/Ocultar)</span>
+        </div>
+      </div>
+    </section>
 
     <!-- Auto-hide HUD overlay -->
     <div id="hud">
       <header class="hud-top">
-        <div class="hud-brand">
-          <span class="dot"></span>
-          <span class="title">Rumm Foco</span>
+        <div class="hud-left">
+          <div class="hud-brand">
+            <span class="dot"></span>
+            <span class="title" data-i18n="appName">Rumm Foco</span>
+          </div>
+          <div id="coin-badge" class="coin-pill" title="Moedas">
+            <span>🪙</span>
+            <span id="coin-count">0</span>
+          </div>
         </div>
 
         <div class="pill-group" role="group" aria-label="Atmosfera">
-          <button class="pill active" data-mood="auto" title="Seguir horário">Auto</button>
-          <button class="pill" data-mood="morning">Manhã</button>
-          <button class="pill" data-mood="sunset">Tarde</button>
-          <button class="pill" data-mood="night">Noite</button>
-          <button class="pill" data-mood="rainy">Chuva</button>
+          <button class="pill active" data-mood="auto" data-i18n="moodAuto">Auto</button>
+          <button class="pill" data-mood="morning" data-i18n="moodMorning">Manhã</button>
+          <button class="pill" data-mood="sunset" data-i18n="moodSunset">Tarde</button>
+          <button class="pill" data-mood="night" data-i18n="moodNight">Noite</button>
+          <button class="pill" data-mood="rainy" data-i18n="moodRainy">Chuva</button>
         </div>
 
         <div class="hud-actions">
           <div class="pill-group" role="group" aria-label="Render">
-            <button id="btn-pixel" class="pill active" title="Alternar Pixel Art 3D / 3D HD">Pixel</button>
+            <button id="btn-pixel" class="pill active" data-i18n="renderPixel">Pixel</button>
           </div>
           <div class="pill-group" role="group" aria-label="Escala">
             <button class="pill" data-mode="1x">1×</button>
             <button class="pill active" data-mode="2x">2×</button>
             <button class="pill" data-mode="3x">3×</button>
-            <button class="pill" data-mode="mini">Mini</button>
+            <button class="pill" data-mode="mini" data-i18n="modeMini">Mini</button>
           </div>
-          <button id="btn-pin" class="icon-btn active" title="Sempre no topo">📌</button>
-          <button id="btn-hide" class="icon-btn" title="Minimizar para bandeja">—</button>
-          <button id="btn-close" class="icon-btn danger" title="Fechar para bandeja">×</button>
+          <button id="btn-mixer" class="icon-btn" data-i18n-title="mixerBtnTitle" title="Mixer de áudio e faixas">♫</button>
+          <button id="btn-settings" class="icon-btn" data-i18n-title="settingsBtnTitle" title="Configurações">⚙</button>
+          <button id="btn-pin" class="icon-btn active" data-i18n-title="pinTitle" title="Sempre no topo">📌</button>
+          <button id="btn-hide" class="icon-btn" data-i18n-title="hideTitle" title="Minimizar para bandeja">—</button>
+          <button id="btn-close" class="icon-btn danger" data-i18n-title="closeTitle" title="Fechar para bandeja">×</button>
         </div>
       </header>
 
       <footer class="hud-bottom">
         <div class="pomo-pill">
+          <span id="phase-badge" class="phase-badge">Foco 1/4</span>
           <span id="pomo-display" class="timer-text">25:00</span>
           <button id="btn-pomo-toggle" class="action-btn">Focar</button>
-          <button id="btn-pomo-reset" class="icon-btn" title="Reiniciar">↺</button>
+          <button id="btn-pomo-reset" class="icon-btn" data-i18n-title="btnResetTitle" title="Reiniciar ciclo">↺</button>
+          <button id="btn-pomo-skip" class="icon-btn" data-i18n-title="btnSkipTitle" title="Pular etapa">⏭</button>
+          <input
+            id="task-input"
+            type="text"
+            maxlength="80"
+            data-i18n-placeholder="focusingPlaceholder"
+            placeholder="Focando em..."
+          />
         </div>
 
         <div class="audio-pill">
           <button id="btn-audio" class="action-btn">♫ Som: Off</button>
-          <span id="fps-badge" class="fps-badge">3D · 12 fps</span>
+          <span id="fps-badge" class="fps-badge">Pixel 3D · 12 fps</span>
         </div>
       </footer>
     </div>
@@ -66,7 +233,7 @@
       <div class="mini-controls">
         <button id="mini-pomo-toggle" class="icon-btn" title="Iniciar/Pausar">▶</button>
         <button id="mini-audio-toggle" class="icon-btn" title="Som ambiente">♫</button>
-        <button id="mini-expand" class="icon-btn" title="Expandir (2×)">⤢</button>
+        <button id="mini-expand" class="icon-btn" data-i18n-title="expandTitle" title="Expandir (2×)">⤢</button>
       </div>
     </div>
   </div>

@@ -202,6 +202,9 @@ export class RoomScene3D {
     this.moodSetting = 'auto';
     this.pixelMode = true;
     this.audioPlaying = false;
+    this.isFocusing = false;
+    this.catState = { stage: 1, mood: 'happy' };
+    this.plantState = { stage: 1, wilted: false };
     this.displayWidth = 640;
     this.displayHeight = 360;
 
@@ -642,8 +645,8 @@ export class RoomScene3D {
 
     const potMat = this.toonMat({ color: 0xbd623e });
     const soilMat = this.toonMat({ color: 0x3b261d });
-    const leafMat1 = this.toonMat({ color: 0x5ea651 });
-    const leafMat2 = this.toonMat({ color: 0x7ac462 });
+    this.plantLeafMat1 = this.toonMat({ color: 0x5ea651 });
+    this.plantLeafMat2 = this.toonMat({ color: 0x7ac462 });
 
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.42, 8), potMat);
     pot.position.y = 0.21;
@@ -663,11 +666,11 @@ export class RoomScene3D {
     this.plantLeaves = new THREE.Group();
     this.plantLeaves.position.y = 0.46;
     const leafConfigs = [
-      { rx: 0.45, ry: 0.2, rz: 0.25, h: 0.65, w: 0.26, mat: leafMat1 },
-      { rx: -0.35, ry: 1.4, rz: 0.45, h: 0.72, w: 0.28, mat: leafMat2 },
-      { rx: 0.3, ry: 2.6, rz: -0.4, h: 0.6, w: 0.24, mat: leafMat1 },
-      { rx: -0.45, ry: 3.8, rz: -0.25, h: 0.75, w: 0.3, mat: leafMat2 },
-      { rx: 0.15, ry: 5.0, rz: 0.35, h: 0.55, w: 0.22, mat: leafMat1 },
+      { rx: 0.45, ry: 0.2, rz: 0.25, h: 0.65, w: 0.26, mat: this.plantLeafMat1 },
+      { rx: -0.35, ry: 1.4, rz: 0.45, h: 0.72, w: 0.28, mat: this.plantLeafMat2 },
+      { rx: 0.3, ry: 2.6, rz: -0.4, h: 0.6, w: 0.24, mat: this.plantLeafMat1 },
+      { rx: -0.45, ry: 3.8, rz: -0.25, h: 0.75, w: 0.3, mat: this.plantLeafMat2 },
+      { rx: 0.15, ry: 5.0, rz: 0.35, h: 0.55, w: 0.22, mat: this.plantLeafMat1 },
     ];
     leafConfigs.forEach((cfg) => {
       const pivot = new THREE.Group();
@@ -678,6 +681,37 @@ export class RoomScene3D {
       pivot.add(blade);
       this.plantLeaves.add(pivot);
     });
+
+    // Stage 3 extra upper leaves
+    this.plantStage3Group = new THREE.Group();
+    [
+      { rx: 0.2, ry: 0.9, rz: 0.15, h: 0.85, w: 0.24, mat: this.plantLeafMat2 },
+      { rx: -0.22, ry: 4.1, rz: -0.18, h: 0.82, w: 0.24, mat: this.plantLeafMat1 },
+    ].forEach((cfg) => {
+      const pivot = new THREE.Group();
+      pivot.rotation.set(cfg.rx, cfg.ry, cfg.rz);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, 0.04), cfg.mat);
+      blade.position.y = cfg.h * 0.5;
+      blade.castShadow = true;
+      pivot.add(blade);
+      this.plantStage3Group.add(pivot);
+    });
+    this.plantStage3Group.visible = false;
+    this.plantLeaves.add(this.plantStage3Group);
+
+    // Stage 4 tiny cozy flower buds
+    this.plantFlowersGroup = new THREE.Group();
+    const budMat = this.toonMat({ color: 0xf59aa2 });
+    [
+      [0.12, 0.76, 0.08],
+      [-0.14, 0.8, -0.06],
+      [0.02, 0.86, -0.12],
+    ].forEach(([fx, fy, fz]) => {
+      this.addBox(this.plantFlowersGroup, 0.09, 0.09, 0.09, budMat, fx, fy, fz, false);
+    });
+    this.plantFlowersGroup.visible = false;
+    this.plantLeaves.add(this.plantFlowersGroup);
+
     this.plantGroup.add(this.plantLeaves);
     this.roomGroup.add(this.plantGroup);
   }
@@ -721,8 +755,22 @@ export class RoomScene3D {
     this.addBox(this.catGroup, 0.12, 0.1, 0.18, creamMat, 0.28, 0.12, 0.06, false);
     this.catEarL = this.addBox(this.catGroup, 0.08, 0.1, 0.08, furMat, 0.17, 0.31, -0.04);
     this.addBox(this.catGroup, 0.04, 0.06, 0.04, earMat, 0.19, 0.31, -0.04, false);
-    this.addBox(this.catGroup, 0.08, 0.1, 0.08, furMat, 0.17, 0.31, 0.14);
+    this.catEarR = this.addBox(this.catGroup, 0.08, 0.1, 0.08, furMat, 0.17, 0.31, 0.14);
     this.addBox(this.catGroup, 0.04, 0.06, 0.04, earMat, 0.19, 0.31, 0.14, false);
+
+    // Stage 4 golden cozy collar
+    this.catCollar = this.addBox(
+      this.catGroup,
+      0.08,
+      0.16,
+      0.29,
+      this.toonMat({ color: 0xebc063 }),
+      0.1,
+      0.15,
+      0.04,
+      false
+    );
+    this.catCollar.visible = false;
 
     // Curled tail
     this.catTailPivot = new THREE.Group();
@@ -898,8 +946,88 @@ export class RoomScene3D {
     this.addBox(this.avatarHead, 0.08, 0.2, 0.18, headphoneMat, 0.27, 0.02, 0);
 
     this.avatarUpper.add(this.avatarHead);
+
+    // Open cozy book held while relaxing on the sofa (hidden when focusing at desk)
+    this.avatarBook = new THREE.Group();
+    this.avatarBook.position.set(0, 0.22, -0.44);
+    this.avatarBook.rotation.x = 0.45;
+    this.addBox(this.avatarBook, 0.32, 0.03, 0.22, this.toonMat({ color: 0xb85c4b }), 0, 0, 0, false);
+    this.addBox(this.avatarBook, 0.28, 0.04, 0.19, paperMat, 0, 0.015, 0, false);
+    this.avatarBook.visible = false;
+    this.avatarUpper.add(this.avatarBook);
+
     this.avatarGroup.add(this.avatarUpper);
     this.roomGroup.add(this.avatarGroup);
+    this.applyFocusPose();
+  }
+
+  setFocusActive(isFocusing) {
+    this.isFocusing = Boolean(isFocusing);
+    this.applyFocusPose();
+  }
+
+  applyFocusPose() {
+    if (!this.avatarGroup) return;
+    if (this.isFocusing) {
+      this.avatarGroup.position.set(1.14, 0.56, -1.18);
+      this.avatarGroup.rotation.y = 0;
+      this.avatarBook.visible = false;
+    } else {
+      // Relaxing on the cream mini-sofa reading a book
+      this.avatarGroup.position.set(1.74, 0.44, 1.48);
+      this.avatarGroup.rotation.y = Math.PI / 2;
+      this.avatarBook.visible = true;
+    }
+    if (this.laptopLight) {
+      const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
+      this.laptopLight.intensity = cfg.laptopInt * (this.isFocusing ? 1.2 : 0.75);
+    }
+  }
+
+  setCompanions({ cat, plant } = {}) {
+    if (cat) {
+      this.catState = {
+        stage: Math.max(1, Math.min(4, Number(cat.stage) || 1)),
+        mood: cat.mood === 'bored' ? 'bored' : 'happy',
+      };
+    }
+    if (plant) {
+      this.plantState = {
+        stage: Math.max(1, Math.min(4, Number(plant.stage) || 1)),
+        wilted: Boolean(plant.wilted),
+      };
+    }
+    this.applyCompanionVisuals();
+  }
+
+  applyCompanionVisuals() {
+    if (this.catGroup) {
+      const catScales = [0.86, 0.98, 1.08, 1.18];
+      const sc = catScales[(this.catState.stage || 1) - 1] || 0.86;
+      this.catGroup.scale.setScalar(sc);
+      if (this.catCollar) {
+        this.catCollar.visible = this.catState.stage >= 4;
+      }
+      const bored = this.catState.mood === 'bored';
+      if (this.catEarL) this.catEarL.rotation.x = bored ? 0.36 : 0;
+      if (this.catEarR) this.catEarR.rotation.x = bored ? 0.36 : 0;
+    }
+
+    if (this.plantLeaves) {
+      const plantScales = [0.84, 0.96, 1.08, 1.16];
+      const ps = plantScales[(this.plantState.stage || 1) - 1] || 0.84;
+      this.plantLeaves.scale.setScalar(ps);
+      if (this.plantStage3Group) {
+        this.plantStage3Group.visible = this.plantState.stage >= 3;
+      }
+      if (this.plantFlowersGroup) {
+        this.plantFlowersGroup.visible = this.plantState.stage >= 4;
+      }
+      const wilted = Boolean(this.plantState.wilted);
+      this.plantLeaves.rotation.x = wilted ? 0.22 : 0;
+      this.plantLeafMat1.color.setHex(wilted ? 0x7c8545 : 0x5ea651);
+      this.plantLeafMat2.color.setHex(wilted ? 0x949e56 : 0x7ac462);
+    }
   }
 
   buildWallDecor(woodMidMat, trimMat, posterTex) {
@@ -1064,18 +1192,29 @@ export class RoomScene3D {
     this.clockMinPivot.rotation.z = -(minFrac / 60) * Math.PI * 2;
     this.clockHourPivot.rotation.z = -(hrFrac / 12) * Math.PI * 2;
 
-    const breath = 1 + Math.sin(elapsedSec * 2.1) * 0.045;
+    const boredCat = this.catState.mood === 'bored';
+    const breath = 1 + Math.sin(elapsedSec * (boredCat ? 1.3 : 2.1)) * (boredCat ? 0.025 : 0.045);
     this.catBody.scale.set(1, breath, 1);
-    this.catTailPivot.rotation.y = Math.sin(elapsedSec * 1.4) * 0.16;
-    this.catEarL.rotation.z = Math.sin(elapsedSec * 5.0) > 0.94 ? 0.18 : 0;
-    const zCycle = (elapsedSec * 0.65) % 1;
+    this.catTailPivot.rotation.y = boredCat ? 0 : Math.sin(elapsedSec * 1.4) * 0.16;
+    if (!boredCat) {
+      this.catEarL.rotation.z = Math.sin(elapsedSec * 5.0) > 0.94 ? 0.18 : 0;
+    } else {
+      this.catEarL.rotation.z = 0;
+    }
+    const zCycle = (elapsedSec * (boredCat ? 0.35 : 0.65)) % 1;
     this.sleepZ.position.y = 0.4 + zCycle * 0.36;
     this.sleepZ.position.x = 0.22 + Math.sin(zCycle * Math.PI * 2) * 0.04;
-    const zScale = Math.sin(zCycle * Math.PI);
+    const zScale = Math.sin(zCycle * Math.PI) * (boredCat ? 0.6 : 1);
     this.sleepZ.scale.setScalar(Math.max(0.01, zScale));
 
-    this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
-    this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+    if (this.isFocusing) {
+      this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
+      this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+    } else {
+      // Holding open book calmly while reading on sofa
+      this.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+      this.armR.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+    }
     if (this.audioPlaying) {
       this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
       this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;

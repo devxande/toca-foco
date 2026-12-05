@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Keeps all IPC calls isolated from UI/scene logic.
  */
 contextBridge.exposeInMainWorld('platform', {
+  // Window & mode controls
   setMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
   getBounds: () => ipcRenderer.invoke('window:get-bounds'),
   dragMove: (x, y) => ipcRenderer.send('window:drag-to', { x, y }),
@@ -12,6 +13,16 @@ contextBridge.exposeInMainWorld('platform', {
   hideToTray: () => ipcRenderer.send('window:hide'),
   quit: () => ipcRenderer.send('app:quit'),
 
+  // Persistence, settings, tasks & sessions
+  loadState: () => ipcRenderer.invoke('state:load'),
+  updateSettings: (partialSettings) => ipcRenderer.invoke('settings:update', partialSettings),
+  setCurrentTask: (task) => ipcRenderer.invoke('task:set', task),
+  recordSession: (payload) => ipcRenderer.invoke('session:record', payload),
+
+  // Native Windows notifications
+  notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
+
+  // Main -> renderer events
   onVisibilityChange: (cb) => {
     const listener = (_event, visible) => cb(visible);
     ipcRenderer.on('window:visibility', listener);
@@ -26,6 +37,11 @@ contextBridge.exposeInMainWorld('platform', {
     const listener = (_event, pinned) => cb(pinned);
     ipcRenderer.on('window:pin', listener);
     return () => ipcRenderer.removeListener('window:pin', listener);
+  },
+  onPomoShortcut: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('shortcut:pomo-toggle', listener);
+    return () => ipcRenderer.removeListener('shortcut:pomo-toggle', listener);
   },
   onCaptureCommand: (cb) => {
     const listener = (_event, payload) => cb(payload);

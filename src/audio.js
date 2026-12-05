@@ -1,27 +1,91 @@
 /**
- * Zero-dependency Web Audio API engine for Phase 0.
- * Generates seamless crossfaded pink/brown rain noise + a gentle warm lo-fi Rhodes pad
- * with smooth fade-in/out and zero loop clicks.
+ * Web Audio API lo-fi music & 5-channel ambient mixer for Rumm Foco Phase 1.
+ * Features seamless crossfaded noise buffers, 3 built-in lo-fi tracks with 1.5s crossfade,
+ * 4 presets, completion chime, MediaSession support, and optional CC0 .ogg manifest loading.
  */
 
-const CHORD_PROGRESSION = [
-  [261.63, 329.63, 392.0, 493.88], // Cmaj7
-  [220.0, 261.63, 329.63, 392.0],  // Am7
-  [174.61, 220.0, 261.63, 329.63], // Fmaj7
-  [196.0, 246.94, 293.66, 349.23], // G6/G7sus
+export const LOFI_TRACKS = [
+  {
+    id: 'varanda',
+    title: 'Chuva na Varanda',
+    tempoMs: 3600,
+    chords: [
+      [261.63, 329.63, 392.0, 493.88], // Cmaj7
+      [220.0, 261.63, 329.63, 392.0],  // Am7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [196.0, 246.94, 293.66, 349.23], // G6
+    ],
+  },
+  {
+    id: 'lisboa',
+    title: 'Café em Lisboa',
+    tempoMs: 3200,
+    chords: [
+      [293.66, 349.23, 440.0, 523.25], // Dm7
+      [196.0, 246.94, 293.66, 349.23], // G7
+      [261.63, 329.63, 392.0, 493.88], // Cmaj7
+      [220.0, 277.18, 329.63, 392.0],  // A7
+    ],
+  },
+  {
+    id: 'madrugada',
+    title: 'Madrugada de Estudos',
+    tempoMs: 4000,
+    chords: [
+      [246.94, 293.66, 369.99, 440.0], // Bm7
+      [164.81, 196.0, 246.94, 293.66], // Em7
+      [220.0, 261.63, 329.63, 392.0],  // Am7
+      [196.0, 246.94, 293.66, 369.99], // Gmaj7
+    ],
+  },
 ];
 
+export const AMBIENT_CHANNELS = ['rain', 'fireplace', 'cafe', 'keyboard', 'birds'];
+
+export const AMBIENT_PRESETS = {
+  rainy_night: {
+    id: 'rainy_night',
+    channels: { rain: 0.65, fireplace: 0.35, cafe: 0, keyboard: 0, birds: 0 },
+  },
+  lisbon_cafe: {
+    id: 'lisbon_cafe',
+    channels: { rain: 0.15, fireplace: 0, cafe: 0.7, keyboard: 0.25, birds: 0 },
+  },
+  garden_morning: {
+    id: 'garden_morning',
+    channels: { rain: 0, fireplace: 0, cafe: 0, keyboard: 0, birds: 0.72 },
+  },
+  deep_focus: {
+    id: 'deep_focus',
+    channels: { rain: 0.4, fireplace: 0, cafe: 0, keyboard: 0.35, birds: 0 },
+  },
+};
+
 export class CozyAudioEngine {
-  constructor() {
+  constructor(initialConfig = {}) {
     this.ctx = null;
     this.masterGain = null;
-    this.rainGain = null;
-    this.padGain = null;
-    this.rainSource = null;
+    this.musicGain = null;
+    this.ambientMasterGain = null;
+    this.channelGains = {};
+    this.playing = false;
+
+    this.musicVolume = initialConfig.musicVolume ?? 0.55;
+    this.ambientMaster = initialConfig.ambientMaster ?? 0.7;
+    this.trackIndex = initialConfig.trackIndex ?? 0;
+    this.channels = {
+      rain: 0.35,
+      fireplace: 0,
+      cafe: 0,
+      keyboard: 0,
+      birds: 0,
+      ...(initialConfig.channels || {}),
+    };
+
     this.chordTimer = null;
     this.chordStep = 0;
-    this.playing = false;
-    this.rainEnabled = true;
+    this.ambientTimers = [];
+    this.externalManifest = null;
   }
 
   ensureContext() {
@@ -33,60 +97,161 @@ export class CozyAudioEngine {
     this.masterGain.gain.value = 0.0001;
     this.masterGain.connect(this.ctx.destination);
 
-    this.rainGain = this.ctx.createGain();
-    this.rainGain.gain.value = this.rainEnabled ? 0.32 : 0.0;
-    this.rainGain.connect(this.masterGain);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = this.musicVolume * 0.45;
+    this.musicGain.connect(this.masterGain);
 
-    this.padGain = this.ctx.createGain();
-    this.padGain.gain.value = 0.14;
-    this.padGain.connect(this.masterGain);
+    this.ambientMasterGain = this.ctx.createGain();
+    this.ambientMasterGain.gain.value = this.ambientMaster;
+    this.ambientMasterGain.connect(this.masterGain);
 
-    this.startRainBuffer();
+    this.setupAmbientChannels();
+    this.setupMediaSession();
   }
 
-  /**
-   * Build a 4-second seamless pink/brown rain buffer with crossfaded edges
-   * so loop=true produces zero clicks.
-   */
-  startRainBuffer() {
+  createSeamlessNoiseBuffer(seconds, mode = 'brown') {
     const sampleRate = this.ctx.sampleRate;
-    const length = sampleRate * 4;
+    const length = Math.floor(sampleRate * seconds);
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
 
-    let lastOut = 0.0;
+    let lastOut = 0;
     for (let i = 0; i < length; i++) {
       const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.04 * white) / 1.04;
-      data[i] = lastOut * 2.2;
+      if (mode === 'brown') {
+        lastOut = (lastOut + 0.038 * white) / 1.038;
+        data[i] = lastOut * 2.4;
+      } else {
+        lastOut = lastOut * 0.72 + white * 0.28;
+        data[i] = lastOut * 1.3;
+      }
     }
 
-    // Crossfade the final 0.15s with the start of the buffer for seamless looping
-    const fadeSamples = Math.floor(sampleRate * 0.15);
+    const fadeSamples = Math.floor(sampleRate * 0.16);
     for (let i = 0; i < fadeSamples; i++) {
       const t = i / fadeSamples;
       const tailIdx = length - fadeSamples + i;
       data[i] = data[i] * t + data[tailIdx] * (1 - t);
     }
+    return buffer;
+  }
+
+  setupAmbientChannels() {
+    // 1. Rain (warm lowpass brown noise)
+    this.createLoopingNoiseChannel('rain', 'brown', 4, 'lowpass', 980, 0.5, 0.45);
+    // 2. Fireplace (deep rumble + occasional soft crackle)
+    this.createLoopingNoiseChannel('fireplace', 'brown', 4, 'lowpass', 320, 0.7, 0.55);
+    // 3. Cafe (warm midrange murmur)
+    this.createLoopingNoiseChannel('cafe', 'pink', 5, 'bandpass', 620, 0.8, 0.32);
+    // 4. Keyboard (soft quiet desk texture + gentle key taps)
+    this.createLoopingNoiseChannel('keyboard', 'pink', 3, 'lowpass', 420, 0.5, 0.08);
+    // 5. Birds (subtle airy breeze + periodic soft chirps)
+    this.createLoopingNoiseChannel('birds', 'pink', 4, 'highpass', 1800, 0.5, 0.05);
+
+    this.startProceduralAccents();
+  }
+
+  createLoopingNoiseChannel(name, noiseMode, sec, filterType, freq, q, baseScale) {
+    const chGain = this.ctx.createGain();
+    chGain.gain.value = (this.channels[name] || 0) * baseScale;
+    chGain.userDataBaseScale = baseScale;
+    chGain.connect(this.ambientMasterGain);
+    this.channelGains[name] = chGain;
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 950;
-    filter.Q.value = 0.5;
-    filter.connect(this.rainGain);
+    filter.type = filterType;
+    filter.frequency.value = freq;
+    filter.Q.value = q;
+    filter.connect(chGain);
 
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.connect(filter);
-    source.start();
-    this.rainSource = source;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.createSeamlessNoiseBuffer(sec, noiseMode);
+    src.loop = true;
+    src.connect(filter);
+    src.start();
+  }
+
+  startProceduralAccents() {
+    // Fireplace soft crackles & keyboard soft taps & morning bird chirps
+    const fireTimer = setInterval(() => {
+      if (!this.playing || (this.channels.fireplace || 0) < 0.05) return;
+      if (Math.random() > 0.45) this.triggerCrackle();
+    }, 380);
+
+    const keyTimer = setInterval(() => {
+      if (!this.playing || (this.channels.keyboard || 0) < 0.05) return;
+      if (Math.random() > 0.35) this.triggerKeyTap();
+    }, 210);
+
+    const birdTimer = setInterval(() => {
+      if (!this.playing || (this.channels.birds || 0) < 0.05) return;
+      if (Math.random() > 0.5) this.triggerBirdChirp();
+    }, 1800);
+
+    this.ambientTimers.push(fireTimer, keyTimer, birdTimer);
+  }
+
+  triggerCrackle() {
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1400 + Math.random() * 1800, now);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.04, now + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    osc.connect(env);
+    env.connect(this.channelGains.fireplace);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  triggerKeyTap() {
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const env = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220 + Math.random() * 90, now);
+    osc.frequency.exponentialRampToValueAtTime(90, now + 0.025);
+    filter.type = 'lowpass';
+    filter.frequency.value = 900;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.28, now + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    osc.connect(filter);
+    filter.connect(env);
+    env.connect(this.channelGains.keyboard);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  triggerBirdChirp() {
+    const now = this.ctx.currentTime;
+    const baseFreq = 2100 + Math.random() * 700;
+    for (let i = 0; i < 2; i++) {
+      const start = now + i * 0.12;
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, start);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.28, start + 0.07);
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(0.14, start + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
+      osc.connect(env);
+      env.connect(this.channelGains.birds);
+      osc.start(start);
+      osc.stop(start + 0.1);
+    }
   }
 
   playNextChord() {
-    if (!this.playing || !this.ctx) return;
+    if (!this.playing || !this.ctx || this.musicVolume <= 0.01) return;
+    const track = LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
     const now = this.ctx.currentTime;
-    const notes = CHORD_PROGRESSION[this.chordStep % CHORD_PROGRESSION.length];
+    const notes = track.chords[this.chordStep % track.chords.length];
+    const durSec = track.tempoMs / 1000;
     this.chordStep += 1;
 
     notes.forEach((freq, idx) => {
@@ -98,19 +263,33 @@ export class CozyAudioEngine {
       osc.frequency.setValueAtTime(freq, now);
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(750, now);
+      filter.frequency.value = 780;
 
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(0.18 / notes.length, now + 0.45);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 3.8);
+      env.gain.linearRampToValueAtTime(0.24 / notes.length, now + 0.42);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + durSec + 0.25);
 
       osc.connect(filter);
       filter.connect(env);
-      env.connect(this.padGain);
+      env.connect(this.musicGain);
 
-      osc.start(now + idx * 0.05);
-      osc.stop(now + 4.0);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + durSec + 0.35);
     });
+  }
+
+  startChordLoop() {
+    this.stopChordLoop();
+    const track = LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
+    this.playNextChord();
+    this.chordTimer = setInterval(() => this.playNextChord(), track.tempoMs);
+  }
+
+  stopChordLoop() {
+    if (this.chordTimer) {
+      clearInterval(this.chordTimer);
+      this.chordTimer = null;
+    }
   }
 
   async toggle() {
@@ -124,30 +303,146 @@ export class CozyAudioEngine {
       this.playing = true;
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
-      this.masterGain.gain.linearRampToValueAtTime(0.85, now + 0.6);
-
-      this.playNextChord();
-      this.chordTimer = setInterval(() => this.playNextChord(), 3800);
+      this.masterGain.gain.linearRampToValueAtTime(0.9, now + 0.6);
+      this.startChordLoop();
     } else {
       this.playing = false;
-      if (this.chordTimer) {
-        clearInterval(this.chordTimer);
-        this.chordTimer = null;
-      }
+      this.stopChordLoop();
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
       this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.4);
     }
-
+    this.updateMediaSessionMetadata();
     return this.playing;
   }
 
-  setRainEnabled(enabled) {
-    this.rainEnabled = Boolean(enabled);
-    if (!this.ctx || !this.rainGain) return;
+  setTrack(idx) {
+    const nextIdx = ((idx % LOFI_TRACKS.length) + LOFI_TRACKS.length) % LOFI_TRACKS.length;
+    this.trackIndex = nextIdx;
+    this.chordStep = 0;
+
+    if (this.ctx && this.musicGain && this.playing) {
+      // Smooth 1.5s crossfade feel via musicGain dip & rise
+      const now = this.ctx.currentTime;
+      const targetGain = this.musicVolume * 0.45;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
+      this.musicGain.gain.linearRampToValueAtTime(0.001, now + 0.45);
+      setTimeout(() => {
+        if (!this.playing) return;
+        this.startChordLoop();
+        const t2 = this.ctx.currentTime;
+        this.musicGain.gain.cancelScheduledValues(t2);
+        this.musicGain.gain.linearRampToValueAtTime(targetGain, t2 + 1.0);
+      }, 450);
+    }
+    this.updateMediaSessionMetadata();
+    return LOFI_TRACKS[this.trackIndex];
+  }
+
+  nextTrack() {
+    return this.setTrack(this.trackIndex + 1);
+  }
+
+  prevTrack() {
+    return this.setTrack(this.trackIndex - 1);
+  }
+
+  getCurrentTrack() {
+    return LOFI_TRACKS[this.trackIndex % LOFI_TRACKS.length];
+  }
+
+  setMusicVolume(val) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(val) || 0));
+    if (!this.ctx || !this.musicGain) return;
     const now = this.ctx.currentTime;
-    this.rainGain.gain.cancelScheduledValues(now);
-    this.rainGain.gain.linearRampToValueAtTime(this.rainEnabled ? 0.32 : 0.0, now + 0.25);
+    this.musicGain.gain.cancelScheduledValues(now);
+    this.musicGain.gain.linearRampToValueAtTime(this.musicVolume * 0.45, now + 0.15);
+  }
+
+  setAmbientMaster(val) {
+    this.ambientMaster = Math.max(0, Math.min(1, Number(val) || 0));
+    if (!this.ctx || !this.ambientMasterGain) return;
+    const now = this.ctx.currentTime;
+    this.ambientMasterGain.gain.cancelScheduledValues(now);
+    this.ambientMasterGain.gain.linearRampToValueAtTime(this.ambientMaster, now + 0.15);
+  }
+
+  setChannelVolume(channel, val) {
+    if (!AMBIENT_CHANNELS.includes(channel)) return;
+    const clamped = Math.max(0, Math.min(1, Number(val) || 0));
+    this.channels[channel] = clamped;
+    const gainNode = this.channelGains[channel];
+    if (!this.ctx || !gainNode) return;
+    const scale = gainNode.userDataBaseScale || 0.4;
+    const now = this.ctx.currentTime;
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.linearRampToValueAtTime(clamped * scale, now + 0.15);
+  }
+
+  applyPreset(presetId) {
+    const preset = AMBIENT_PRESETS[presetId];
+    if (!preset) return null;
+    for (const ch of AMBIENT_CHANNELS) {
+      this.setChannelVolume(ch, preset.channels[ch] ?? 0);
+    }
+    return { ...this.channels };
+  }
+
+  /**
+   * Warm soft chime triad played when a focus or break block completes.
+   */
+  async playChime(isBreak = false) {
+    this.ensureContext();
+    if (this.ctx.state === 'suspended') {
+      await this.ctx.resume();
+    }
+    const now = this.ctx.currentTime;
+    const notes = isBreak ? [523.25, 659.25, 783.99] : [440.0, 554.37, 659.25];
+    notes.forEach((freq, i) => {
+      const start = now + i * 0.11;
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(0.14, start + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
+      osc.connect(env);
+      env.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.95);
+    });
+  }
+
+  setupMediaSession() {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (!this.playing) this.toggle();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (this.playing) this.toggle();
+      });
+      navigator.mediaSession.setActionHandler('nexttrack', () => this.nextTrack());
+      navigator.mediaSession.setActionHandler('previoustrack', () => this.prevTrack());
+      this.updateMediaSessionMetadata();
+    } catch {
+      // Ignore if MediaSession actions are unsupported in headless environments
+    }
+  }
+
+  updateMediaSessionMetadata() {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') {
+      return;
+    }
+    const track = this.getCurrentTrack();
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title,
+      artist: 'Rumm Foco',
+      album: 'Cozy Lo-Fi Study Room',
+    });
+    navigator.mediaSession.playbackState = this.playing ? 'playing' : 'paused';
   }
 
   isPlaying() {

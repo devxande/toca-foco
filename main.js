@@ -1,7 +1,23 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  ipcMain,
+  nativeImage,
+  screen,
+  globalShortcut,
+  Notification,
+} = require('electron');
 const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
+const {
+  loadState,
+  saveStateAtomic,
+  deepMergeDefaults,
+  recordFocusSession,
+} = require('./src/storage');
 
 const MODES = {
   '1x': { width: 320, height: 180 },
@@ -15,10 +31,10 @@ let tray = null;
 let currentMode = '2x';
 let isPinned = true;
 let isQuitting = false;
+let savePath = '';
+let appState = null;
+let dragSaveTimer = null;
 
-/**
- * Parse --capture-preview <outputDir> CLI flag for automated visual verification.
- */
 function getCapturePreviewDir() {
   const idx = process.argv.indexOf('--capture-preview');
   if (idx !== -1 && process.argv[idx + 1]) {
@@ -27,9 +43,6 @@ function getCapturePreviewDir() {
   return null;
 }
 
-/**
- * CRC32 table for pure-Node PNG encoding (zero external icon assets needed).
- */
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -66,16 +79,13 @@ function encodeRgbaToPng(width, height, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
+  ihdr[8] = 8;
+  ihdr[9] = 6;
 
   const stride = width * 4 + 1;
   const raw = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
-    raw[y * stride] = 0; // filter type 0
+    raw[y * stride] = 0;
     rgba.copy(raw, y * stride + 1, y * width * 4, (y + 1) * width * 4);
   }
 
@@ -88,9 +98,6 @@ function encodeRgbaToPng(width, height, rgba) {
   ]);
 }
 
-/**
- * Programmatic 16x16 cozy tabby cat pixel-art tray icon.
- */
 function createCatTrayIcon() {
   const sprite = [
     '................',
@@ -147,7 +154,24 @@ function clampBoundsToWorkArea(bounds) {
   };
 }
 
-function applyMode(mode) {
+function persistState() {
+  if (!savePath || !appState) return;
+  try {
+    saveStateAtomic(savePath, appState);
+  } catch (err) {
+    console.error('Failed to save state:', err);
+  }
+}
+
+function applyAutoStartSetting(enabled) {
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
+  } catch (err) {
+    console.warn('setLoginItemSettings skipped:', err.message);
+  }
+}
+
+function applyMode(mode, shouldSave = true) {
   if (!win || !MODES[mode]) return currentMode;
   currentMode = mode;
   const size = MODES[mode];
@@ -160,6 +184,11 @@ function applyMode(mode) {
   });
   win.setBounds(next);
   win.webContents.send('window:mode', currentMode);
+  if (shouldSave && appState) {
+    appState.settings.mode = currentMode;
+    appState.settings.windowPos = { x: next.x, y: next.y };
+    persistState();
+  }
   rebuildTrayMenu();
   return currentMode;
 }
@@ -190,6 +219,14 @@ function rebuildTrayMenu() {
     {
       label: visible ? 'Ocultar Rumm Foco' : 'Mostrar Rumm Foco',
       click: () => toggleWindow(),
+    },
+    {
+      label: 'Iniciar/Pausar Pomodoro (Ctrl+Alt+P)',
+      click: () => {
+        if (win && !win.isDestroyed()) {
+          win.webContents.send('shortcut:pomo-toggle');
+        }
+      },
     },
     { type: 'separator' },
     {
@@ -227,6 +264,10 @@ function rebuildTrayMenu() {
           win.setAlwaysOnTop(isPinned, 'floating');
           win.webContents.send('window:pin', isPinned);
         }
+        if (appState) {
+          appState.settings.pinned = isPinned;
+          persistState();
+        }
         rebuildTrayMenu();
       },
     },
@@ -243,21 +284,33 @@ function rebuildTrayMenu() {
 }
 
 function createWindow(captureDir) {
+  const savedMode = appState && MODES[appState.settings.mode] ? appState.settings.mode : '2x';
+  currentMode = savedMode;
+  isPinned = appState ? Boolean(appState.settings.pinned) : true;
+
   const initialSize = MODES[currentMode];
   const primaryWa = screen.getPrimaryDisplay().workArea;
-  const startX = Math.round(primaryWa.x + primaryWa.width - initialSize.width - 28);
-  const startY = Math.round(primaryWa.y + primaryWa.height - initialSize.height - 28);
+  const fallbackX = Math.round(primaryWa.x + primaryWa.width - initialSize.width - 28);
+  const fallbackY = Math.round(primaryWa.y + primaryWa.height - initialSize.height - 28);
+
+  const savedPos = appState && appState.settings.windowPos;
+  const initialBounds = clampBoundsToWorkArea({
+    x: savedPos && Number.isFinite(savedPos.x) ? savedPos.x : fallbackX,
+    y: savedPos && Number.isFinite(savedPos.y) ? savedPos.y : fallbackY,
+    width: initialSize.width,
+    height: initialSize.height,
+  });
 
   win = new BrowserWindow({
-    x: captureDir ? -2000 : startX,
-    y: captureDir ? -2000 : startY,
+    x: captureDir ? -2000 : initialBounds.x,
+    y: captureDir ? -2000 : initialBounds.y,
     width: initialSize.width,
     height: initialSize.height,
     frame: false,
     resizable: false,
     alwaysOnTop: isPinned,
     skipTaskbar: false,
-    backgroundColor: '#12101c',
+    backgroundColor: '#171529',
     show: false,
     useContentSize: true,
     hasShadow: true,
@@ -297,8 +350,28 @@ function createWindow(captureDir) {
 
   screen.on('display-removed', () => {
     if (!win || win.isDestroyed()) return;
-    win.setBounds(clampBoundsToWorkArea(win.getBounds()));
+    const clamped = clampBoundsToWorkArea(win.getBounds());
+    win.setBounds(clamped);
+    if (appState) {
+      appState.settings.windowPos = { x: clamped.x, y: clamped.y };
+      persistState();
+    }
   });
+}
+
+function registerGlobalShortcuts() {
+  try {
+    globalShortcut.register('CommandOrControl+Alt+P', () => {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('shortcut:pomo-toggle');
+      }
+    });
+    globalShortcut.register('CommandOrControl+Alt+R', () => {
+      toggleWindow();
+    });
+  } catch (err) {
+    console.warn('Global shortcut registration failed:', err.message);
+  }
 }
 
 function sleep(ms) {
@@ -307,7 +380,6 @@ function sleep(ms) {
 
 async function runCapturePreview(captureDir) {
   fs.mkdirSync(captureDir, { recursive: true });
-
   await new Promise((resolve) => {
     const timeout = setTimeout(resolve, 4000);
     ipcMain.once('preview:ready', () => {
@@ -316,11 +388,10 @@ async function runCapturePreview(captureDir) {
     });
   });
 
-  // Show silently off-screen or briefly on-screen so Electron composites frames reliably
   win.setAlwaysOnTop(false);
   win.setSkipTaskbar(true);
   win.showInactive();
-  await sleep(300);
+  await sleep(350);
 
   const captures = [
     { name: 'morning.png', mode: '2x', mood: 'morning', hover: false },
@@ -333,7 +404,7 @@ async function runCapturePreview(captureDir) {
 
   for (const item of captures) {
     if (currentMode !== item.mode) {
-      applyMode(item.mode);
+      applyMode(item.mode, false);
       await sleep(220);
     }
     win.webContents.send('preview:command', {
@@ -351,25 +422,43 @@ async function runCapturePreview(captureDir) {
 
 app.whenReady().then(() => {
   const captureDir = getCapturePreviewDir();
+  app.setAppUserModelId('com.rummfoco.app');
 
-  ipcMain.handle('window:set-mode', (_event, mode) => applyMode(mode));
+  savePath = path.join(app.getPath('userData'), 'rumm-foco-save.json');
+  appState = loadState(savePath);
+
+  if (!captureDir) {
+    applyAutoStartSetting(appState.settings.autoStart);
+  }
+
+  ipcMain.handle('window:set-mode', (_event, mode) => applyMode(mode, true));
   ipcMain.handle('window:get-bounds', () => (win ? win.getBounds() : { x: 0, y: 0, width: 640, height: 360 }));
   ipcMain.on('window:drag-to', (_event, pos) => {
     if (!win || win.isDestroyed()) return;
     const size = MODES[currentMode];
-    // Explicitly preserve width/height to prevent Windows DPI 125%/150% size drift
+    const nextX = Math.round(pos.x);
+    const nextY = Math.round(pos.y);
     win.setBounds({
-      x: Math.round(pos.x),
-      y: Math.round(pos.y),
+      x: nextX,
+      y: nextY,
       width: size.width,
       height: size.height,
     });
+    if (appState) {
+      appState.settings.windowPos = { x: nextX, y: nextY };
+      clearTimeout(dragSaveTimer);
+      dragSaveTimer = setTimeout(() => persistState(), 350);
+    }
   });
   ipcMain.handle('window:toggle-pin', () => {
     isPinned = !isPinned;
     if (win) {
       win.setAlwaysOnTop(isPinned, 'floating');
       win.webContents.send('window:pin', isPinned);
+    }
+    if (appState) {
+      appState.settings.pinned = isPinned;
+      persistState();
     }
     rebuildTrayMenu();
     return isPinned;
@@ -385,19 +474,100 @@ app.whenReady().then(() => {
     app.quit();
   });
 
+  ipcMain.handle('state:load', () => appState);
+
+  ipcMain.handle('settings:update', (_event, partial) => {
+    if (!partial || typeof partial !== 'object') return appState;
+    const prevAutoStart = appState.settings.autoStart;
+    const nextAudio = partial.audio
+      ? {
+          ...appState.settings.audio,
+          ...partial.audio,
+          channels: {
+            ...appState.settings.audio.channels,
+            ...(partial.audio.channels || {}),
+          },
+        }
+      : appState.settings.audio;
+
+    appState = deepMergeDefaults({
+      ...appState,
+      settings: {
+        ...appState.settings,
+        ...partial,
+        audio: nextAudio,
+      },
+    });
+
+    if (appState.settings.autoStart !== prevAutoStart) {
+      applyAutoStartSetting(appState.settings.autoStart);
+    }
+    persistState();
+    return appState;
+  });
+
+  ipcMain.handle('task:set', (_event, task) => {
+    appState.currentTask = typeof task === 'string' ? task.slice(0, 120) : '';
+    persistState();
+    return appState;
+  });
+
+  ipcMain.handle('session:record', (_event, payload) => {
+    const result = recordFocusSession(appState, payload);
+    if (result.credited) {
+      persistState();
+    }
+    return {
+      credited: result.credited,
+      coinsEarned: result.coinsEarned,
+      xpGain: result.xpGain,
+      leveledUp: result.leveledUp,
+      state: appState,
+    };
+  });
+
+  ipcMain.on('app:notify', (_event, { title, body }) => {
+    if (!appState?.settings?.notifyWindows) return;
+    if (!Notification.isSupported()) return;
+    try {
+      const n = new Notification({
+        title: String(title || 'Rumm Foco'),
+        body: String(body || ''),
+        silent: true,
+      });
+      n.on('click', () => {
+        if (win && !win.isDestroyed()) {
+          if (win.isMinimized()) win.restore();
+          win.show();
+          win.focus();
+        }
+      });
+      n.show();
+    } catch (err) {
+      console.warn('Notification error:', err.message);
+    }
+  });
+
   createWindow(captureDir);
 
   if (!captureDir) {
     tray = new Tray(createCatTrayIcon());
-    tray.setToolTip('Rumm Foco — Fase 0');
+    tray.setToolTip('Rumm Foco');
     tray.on('click', () => toggleWindow());
     rebuildTrayMenu();
+    registerGlobalShortcuts();
   } else {
     runCapturePreview(captureDir).catch((err) => {
       console.error('Preview capture failed:', err);
       process.exit(1);
     });
   }
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  clearTimeout(dragSaveTimer);
+  persistState();
 });
 
 app.on('window-all-closed', () => {
