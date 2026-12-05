@@ -36,6 +36,7 @@ const platform = window.platform || {
   getSpotifyStatus: async () => ({ loggedIn: false }),
   loginSpotify: async () => ({ ok: false, loggedIn: false }),
   logoutSpotify: async () => ({ ok: true, loggedIn: false }),
+  setEmbedVolume: async () => ({ ok: false }),
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
@@ -775,6 +776,29 @@ function clearEmbedUrl(persist = true) {
   }
 }
 
+function syncEmbedVolume(vol = audio.musicVolume) {
+  const v = Math.max(0, Math.min(1, Number(vol) || 0));
+  const src = embedIframe?.getAttribute('src') || '';
+  if (!src) return;
+  if (src.startsWith('https://www.youtube.com/embed/') && embedIframe.contentWindow) {
+    try {
+      const pct = Math.round(v * 100);
+      embedIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), 'https://www.youtube.com');
+      embedIframe.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func: v <= 0.001 ? 'mute' : 'unMute', args: [] }),
+        'https://www.youtube.com'
+      );
+      embedIframe.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func: 'setVolume', args: [pct] }),
+        'https://www.youtube.com'
+      );
+    } catch {
+      // Fallback via Electron mainFrame executeJavaScript below
+    }
+  }
+  platform.setEmbedVolume(v);
+}
+
 function updateSpotifyAuthUI(loggedIn = spotifyLoggedIn) {
   spotifyLoggedIn = Boolean(loggedIn);
   if (spotifyAuthStatusEl) {
@@ -1208,9 +1232,15 @@ btnTrackNext.addEventListener('click', () => {
   platform.updateSettings({ audio: { trackIndex: audio.trackIndex } });
 });
 
+embedIframe.addEventListener('load', () => {
+  syncEmbedVolume(audio.musicVolume);
+  setTimeout(() => syncEmbedVolume(audio.musicVolume), 900);
+});
+
 sliderMusic.addEventListener('input', () => {
   const v = Number(sliderMusic.value) / 100;
   audio.setMusicVolume(v);
+  syncEmbedVolume(v);
   platform.updateSettings({ audio: { musicVolume: v } });
 });
 

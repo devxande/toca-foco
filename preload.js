@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('platform', {
   getSpotifyStatus: () => ipcRenderer.invoke('spotify:status'),
   loginSpotify: () => ipcRenderer.invoke('spotify:login'),
   logoutSpotify: () => ipcRenderer.invoke('spotify:logout'),
+  setEmbedVolume: (volume) => ipcRenderer.invoke('embed:set-volume', volume),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),

@@ -790,6 +790,39 @@ app.whenReady().then(async () => {
     return { ok: true, loggedIn: false };
   });
 
+  ipcMain.handle('embed:set-volume', async (_event, volume) => {
+    if (!win || win.isDestroyed()) return { ok: false };
+    const v = Math.max(0, Math.min(1, Number(volume) || 0));
+    const script = `(() => {
+      window.__rummVol = ${v};
+      const applyVol = (el) => {
+        if (!el) return;
+        try {
+          el.volume = window.__rummVol;
+          el.muted = window.__rummVol <= 0.001;
+        } catch {}
+      };
+      document.querySelectorAll('audio, video').forEach(applyVol);
+      if (!window.__rummVolHooked) {
+        window.__rummVolHooked = true;
+        document.addEventListener('play', (ev) => applyVol(ev.target), true);
+      }
+    })();`;
+    try {
+      const frames = win.webContents.mainFrame.framesInSubtree || [];
+      for (const frame of frames) {
+        if (!frame || frame.isDestroyed()) continue;
+        const url = frame.url || '';
+        if (url.startsWith('https://www.youtube.com/embed/') || url.startsWith('https://open.spotify.com/embed/')) {
+          frame.executeJavaScript(script).catch(() => {});
+        }
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
   ipcMain.handle('state:export', async () => {
     const today = new Date().toISOString().slice(0, 10);
     const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {

@@ -95,7 +95,7 @@ export function parseMediaEmbedUrl(rawUrl, pageOrigin = '') {
         return {
           ok: true,
           provider: 'youtube',
-          embedUrl: `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(embeddableList)}&rel=0&modestbranding=1${originQuery}`,
+          embedUrl: `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(embeddableList)}&rel=0&modestbranding=1&enablejsapi=1${originQuery}`,
           normalizedInput: parsed.toString(),
           label: 'YouTube Playlist',
         };
@@ -110,7 +110,7 @@ export function parseMediaEmbedUrl(rawUrl, pageOrigin = '') {
       return {
         ok: true,
         provider: 'youtube',
-        embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1${listQuery}${originQuery}`,
+        embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&enablejsapi=1${listQuery}${originQuery}`,
         normalizedInput: parsed.toString(),
         label: embeddableList ? 'YouTube Playlist' : 'YouTube',
       };
