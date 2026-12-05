@@ -189,4 +189,11 @@ export const PT_BR = {
   exportSuccessToast: 'Backup salvo em arquivo!',
   importSuccessToast: 'Save importado com sucesso!',
   importErrorToast: 'Arquivo de save inválido.',
+  embedMixError: 'Mix automático (RD/WL) do YouTube não permite player embutido. Use o link direto do vídeo ou de uma playlist pública.',
+  spotifyStatusLoggedOut: 'Spotify: prévia 30s (sem login)',
+  spotifyStatusLoggedIn: 'Spotify: conectado',
+  spotifyLoginBtn: 'Entrar no Spotify',
+  spotifyLogoutBtn: 'Sair do Spotify',
+  spotifyLoginSuccessToast: 'Spotify conectado! Recarregando player...',
+  spotifyLogoutToast: 'Sessão do Spotify removida.',
 };

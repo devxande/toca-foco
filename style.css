@@ -846,6 +846,23 @@ body.drawer-open #corner-timer {
   border: 0;
 }
 
+.spotify-auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(30, 215, 96, 0.08);
+  border: 1px solid rgba(30, 215, 96, 0.22);
+}
+
+.spotify-auth-row .seg-btn {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 9.5px;
+}
+
 .hidden {
   display: none !important;
 }

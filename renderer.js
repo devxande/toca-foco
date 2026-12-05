@@ -33,6 +33,9 @@ const platform = window.platform || {
   getAppInfo: async () => ({ isPackaged: false, version: '0.1.0' }),
   exportSave: async () => ({ ok: false, canceled: true }),
   importSave: async () => ({ ok: false, canceled: true }),
+  getSpotifyStatus: async () => ({ loggedIn: false }),
+  loginSpotify: async () => ({ ok: false, loggedIn: false }),
+  logoutSpotify: async () => ({ ok: true, loggedIn: false }),
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
@@ -115,6 +118,8 @@ const btnEmbedClear = document.getElementById('btn-embed-clear');
 const embedStatusEl = document.getElementById('embed-status');
 const embedFrameWrap = document.getElementById('embed-frame-wrap');
 const embedIframe = document.getElementById('embed-iframe');
+const spotifyAuthStatusEl = document.getElementById('spotify-auth-status');
+const btnSpotifyAuth = document.getElementById('btn-spotify-auth');
 const trackTitleEl = document.getElementById('track-title');
 const btnTrackPrev = document.getElementById('btn-track-prev');
 const btnTrackNext = document.getElementById('btn-track-next');
@@ -163,6 +168,7 @@ let currentMode = '2x';
 let isPixelMode = true;
 let isReducedMotion = false;
 let currentMusicSource = 'local';
+let spotifyLoggedIn = false;
 let isOrbiting = false;
 let isWindowVisible = true;
 let frameIndex = 0;
@@ -667,6 +673,11 @@ function openDrawer(drawerEl) {
     if (drawerEl === drawerShop || drawerEl === drawerStats) {
       refreshStatsUI();
     }
+    if (drawerEl === drawerMixer) {
+      platform.getSpotifyStatus().then((st) => {
+        if (st) updateSpotifyAuthUI(Boolean(st.loggedIn));
+      });
+    }
     if (drawerEl === drawerDev) {
       updateDevBackupStatus();
       platform.devAction('status').then((res) => {
@@ -727,10 +738,11 @@ function loadEmbedUrl(rawUrl, persist = true, showFeedback = true) {
     audio.setLocalMusicMuted(false);
     return false;
   }
-  const parsed = parseMediaEmbedUrl(trimmed);
+  const parsed = parseMediaEmbedUrl(trimmed, window.location.origin);
   if (!parsed.ok) {
-    embedStatusEl.textContent = t('embedInvalidUrl');
-    if (showFeedback) showToast(t('embedInvalidUrl'));
+    const msg = parsed.error === 'non_embeddable_mix' ? t('embedMixError') : t('embedInvalidUrl');
+    embedStatusEl.textContent = msg;
+    if (showFeedback) showToast(msg);
     return false;
   }
   inputEmbedUrl.value = parsed.normalizedInput;
@@ -763,6 +775,17 @@ function clearEmbedUrl(persist = true) {
   }
 }
 
+function updateSpotifyAuthUI(loggedIn = spotifyLoggedIn) {
+  spotifyLoggedIn = Boolean(loggedIn);
+  if (spotifyAuthStatusEl) {
+    spotifyAuthStatusEl.textContent = t(spotifyLoggedIn ? 'spotifyStatusLoggedIn' : 'spotifyStatusLoggedOut');
+  }
+  if (btnSpotifyAuth) {
+    btnSpotifyAuth.textContent = t(spotifyLoggedIn ? 'spotifyLogoutBtn' : 'spotifyLoginBtn');
+    btnSpotifyAuth.classList.toggle('active', spotifyLoggedIn);
+  }
+}
+
 function updateDevBackupStatus(hasBackup = devHasBackup) {
   devHasBackup = Boolean(hasBackup);
   if (!devBackupStatusEl) return;
@@ -790,6 +813,7 @@ function applyLanguage(lang, persist = true) {
   refreshStatsUI();
   applyWeatherVisualsAndUI();
   updateDevBackupStatus();
+  updateSpotifyAuthUI();
   if (persist) {
     platform.updateSettings({ lang: chosen });
   }
@@ -1153,6 +1177,26 @@ btnEmbedClear.addEventListener('click', () => {
   showToast(t('embedClearedToast'));
 });
 
+btnSpotifyAuth.addEventListener('click', async () => {
+  if (spotifyLoggedIn) {
+    const res = await platform.logoutSpotify();
+    updateSpotifyAuthUI(Boolean(res?.loggedIn));
+    showToast(t('spotifyLogoutToast'));
+    if (embedIframe.src && embedIframe.src.includes('open.spotify.com')) {
+      embedIframe.src = embedIframe.src;
+    }
+    return;
+  }
+  const res = await platform.loginSpotify();
+  updateSpotifyAuthUI(Boolean(res?.loggedIn));
+  if (res?.loggedIn) {
+    showToast(t('spotifyLoginSuccessToast'));
+    if (embedIframe.src && embedIframe.src.includes('open.spotify.com')) {
+      embedIframe.src = embedIframe.src;
+    }
+  }
+});
+
 btnTrackPrev.addEventListener('click', () => {
   audio.prevTrack();
   updateAudioLabels();
@@ -1330,10 +1374,11 @@ async function boot() {
   audio.onTrackChange = () => updateAudioLabels();
   await audio.loadManifest();
 
-  const [loaded, catalog, appInfo] = await Promise.all([
+  const [loaded, catalog, appInfo, spotifyStatus] = await Promise.all([
     platform.loadState(),
     platform.getShopCatalog(),
     platform.getAppInfo(),
+    platform.getSpotifyStatus(),
   ]);
   shopCatalog = Array.isArray(catalog) ? catalog : [];
   if (appInfo?.isPackaged && btnOpenDev) {
@@ -1349,6 +1394,7 @@ async function boot() {
     updatePomodoroUI(pomodoro.getState(), true);
     applyWeatherVisualsAndUI();
   }
+  updateSpotifyAuthUI(Boolean(spotifyStatus?.loggedIn));
   updateFpsBadge();
   renderCurrentFrame();
   startLoop();

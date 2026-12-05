@@ -14,6 +14,7 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const zlib = require('zlib');
 const {
   loadState,
@@ -41,6 +42,95 @@ let isQuitting = false;
 let savePath = '';
 let appState = null;
 let dragSaveTimer = null;
+let localServer = null;
+let localServerUrl = '';
+let spotifyLoginWin = null;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+};
+
+function startLocalStaticServer(rootDir) {
+  const safeRoot = path.resolve(rootDir);
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+        let rel = decodeURIComponent(parsed.pathname || '/');
+        if (rel === '/' || rel === '') rel = '/index.html';
+        const cleaned = rel.replace(/^[/\\]+/, '');
+        const resolved = path.resolve(safeRoot, cleaned);
+        if (resolved !== safeRoot && !resolved.startsWith(safeRoot + path.sep)) {
+          res.writeHead(403);
+          res.end('Forbidden');
+          return;
+        }
+        fs.stat(resolved, (err, stat) => {
+          if (err || !stat.isFile()) {
+            res.writeHead(404);
+            res.end('Not Found');
+            return;
+          }
+          const ext = path.extname(resolved).toLowerCase();
+          const mime = MIME_TYPES[ext] || 'application/octet-stream';
+          const rangeHeader = req.headers.range;
+          if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader)) {
+            const [startStr, endStr] = rangeHeader.replace(/^bytes=/i, '').split('-');
+            const start = startStr ? Math.min(Number(startStr), Math.max(0, stat.size - 1)) : 0;
+            const end = endStr ? Math.min(Number(endStr), Math.max(0, stat.size - 1)) : Math.max(0, stat.size - 1);
+            if (start <= end && stat.size > 0) {
+              res.writeHead(206, {
+                'Content-Type': mime,
+                'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+                'Accept-Ranges': 'bytes',
+                'Content-Length': end - start + 1,
+              });
+              fs.createReadStream(resolved, { start, end }).pipe(res);
+              return;
+            }
+          }
+          res.writeHead(200, {
+            'Content-Type': mime,
+            'Content-Length': stat.size,
+            'Accept-Ranges': 'bytes',
+          });
+          fs.createReadStream(resolved).pipe(res);
+        });
+      } catch {
+        res.writeHead(400);
+        res.end('Bad Request');
+      }
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolve({ server, port, url: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+async function hasSpotifySessionCookies() {
+  if (!session.defaultSession || !session.defaultSession.cookies) return false;
+  try {
+    const domainCookies = await session.defaultSession.cookies.get({ domain: 'spotify.com' });
+    const openCookies = await session.defaultSession.cookies.get({ url: 'https://open.spotify.com/' });
+    const all = [...domainCookies, ...openCookies];
+    return all.some((c) => c.name === 'sp_dc' || c.name === 'sp_key');
+  } catch {
+    return false;
+  }
+}
 
 function getCapturePreviewDir() {
   const idx = process.argv.indexOf('--capture-preview');
@@ -343,7 +433,7 @@ function createWindow(captureDir) {
     return { action: 'deny' };
   });
 
-  win.loadFile(path.join(__dirname, 'index.html'));
+  win.loadURL(`${localServerUrl}/index.html`);
 
   win.once('ready-to-show', () => {
     if (!captureDir) {
@@ -437,12 +527,16 @@ async function runCapturePreview(captureDir) {
   app.quit();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const captureDir = getCapturePreviewDir();
   app.setAppUserModelId('com.rummfoco.app');
 
   savePath = path.join(app.getPath('userData'), 'rumm-foco-save.json');
   appState = loadState(savePath);
+
+  const srv = await startLocalStaticServer(__dirname);
+  localServer = srv.server;
+  localServerUrl = srv.url;
 
   if (session.defaultSession && session.defaultSession.webRequest) {
     session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -455,8 +549,8 @@ app.whenReady().then(() => {
       },
       (details, callback) => {
         const headers = { ...details.requestHeaders };
-        if (!headers.Referer && !headers.referer) {
-          headers.Referer = 'https://www.youtube.com/';
+        if (!headers.Referer && !headers.referer && localServerUrl) {
+          headers.Referer = `${localServerUrl}/`;
         }
         callback({ requestHeaders: headers });
       }
@@ -617,6 +711,85 @@ app.whenReady().then(() => {
     version: app.getVersion(),
   }));
 
+  ipcMain.handle('spotify:status', async () => ({
+    loggedIn: await hasSpotifySessionCookies(),
+  }));
+
+  ipcMain.handle('spotify:login', async () => {
+    if (spotifyLoginWin && !spotifyLoginWin.isDestroyed()) {
+      spotifyLoginWin.focus();
+      return { ok: false, alreadyOpen: true, loggedIn: await hasSpotifySessionCookies() };
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (payload) => {
+        if (settled) return;
+        settled = true;
+        resolve(payload);
+      };
+
+      const iconPath = path.join(__dirname, 'assets', 'icon.png');
+      spotifyLoginWin = new BrowserWindow({
+        width: 520,
+        height: 680,
+        parent: win && !win.isDestroyed() ? win : undefined,
+        autoHideMenuBar: true,
+        title: 'Spotify — Rumm Foco',
+        backgroundColor: '#121212',
+        ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+
+      const checkAuthCompletion = async () => {
+        if (!spotifyLoginWin || spotifyLoginWin.isDestroyed()) return;
+        const currentUrl = spotifyLoginWin.webContents.getURL() || '';
+        if (currentUrl.startsWith('https://open.spotify.com/')) {
+          const loggedIn = await hasSpotifySessionCookies();
+          if (loggedIn) {
+            if (spotifyLoginWin && !spotifyLoginWin.isDestroyed()) {
+              spotifyLoginWin.close();
+            }
+            finish({ ok: true, loggedIn: true });
+          }
+        }
+      };
+
+      spotifyLoginWin.webContents.on('did-navigate', () => {
+        checkAuthCompletion();
+      });
+      spotifyLoginWin.webContents.on('did-finish-load', () => {
+        checkAuthCompletion();
+      });
+
+      spotifyLoginWin.on('closed', async () => {
+        spotifyLoginWin = null;
+        const loggedIn = await hasSpotifySessionCookies();
+        finish({ ok: loggedIn, loggedIn, canceled: !loggedIn });
+      });
+
+      spotifyLoginWin.loadURL('https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F');
+    });
+  });
+
+  ipcMain.handle('spotify:logout', async () => {
+    if (session.defaultSession && session.defaultSession.cookies) {
+      const domainCookies = await session.defaultSession.cookies.get({ domain: 'spotify.com' });
+      for (const c of domainCookies) {
+        const cleanHost = (c.domain || 'open.spotify.com').replace(/^\./, '');
+        const cookieUrl = `https://${cleanHost}${c.path || '/'}`;
+        try {
+          await session.defaultSession.cookies.remove(cookieUrl, c.name);
+        } catch {
+          // Ignore individual cookie removal error
+        }
+      }
+    }
+    return { ok: true, loggedIn: false };
+  });
+
   ipcMain.handle('state:export', async () => {
     const today = new Date().toISOString().slice(0, 10);
     const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
@@ -698,6 +871,17 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   clearTimeout(dragSaveTimer);
   persistState();
+  if (localServer) {
+    try {
+      if (typeof localServer.closeAllConnections === 'function') {
+        localServer.closeAllConnections();
+      }
+      localServer.close();
+    } catch {
+      // Ignore close error on exit
+    }
+    localServer = null;
+  }
 });
 
 app.on('window-all-closed', () => {

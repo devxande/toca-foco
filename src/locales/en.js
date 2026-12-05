@@ -189,4 +189,11 @@ export const EN = {
   exportSuccessToast: 'Backup exported to file!',
   importSuccessToast: 'Save imported successfully!',
   importErrorToast: 'Invalid save file.',
+  embedMixError: 'YouTube auto-mix (RD/WL) cannot be embedded. Use a direct video or public playlist link.',
+  spotifyStatusLoggedOut: 'Spotify: 30s preview (logged out)',
+  spotifyStatusLoggedIn: 'Spotify: connected',
+  spotifyLoginBtn: 'Log in to Spotify',
+  spotifyLogoutBtn: 'Log out',
+  spotifyLoginSuccessToast: 'Spotify connected! Reloading player...',
+  spotifyLogoutToast: 'Spotify session cleared.',
 };

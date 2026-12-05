@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('platform', {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   exportSave: () => ipcRenderer.invoke('state:export'),
   importSave: () => ipcRenderer.invoke('state:import'),
+  getSpotifyStatus: () => ipcRenderer.invoke('spotify:status'),
+  loginSpotify: () => ipcRenderer.invoke('spotify:login'),
+  logoutSpotify: () => ipcRenderer.invoke('spotify:logout'),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
