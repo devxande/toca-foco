@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DOG_UNLOCK_MINUTES = 600; // 10 hours of accumulated focus
 
@@ -81,6 +81,13 @@ function createDefaultState() {
       notifyWindows: true,
       notifySound: true,
       windowPos: null,
+      weather: {
+        mode: 'manual',
+        condition: 'clear',
+        seasonMode: 'auto',
+        city: null,
+        cached: null,
+      },
       audio: {
         musicVolume: 0.55,
         ambientMaster: 0.7,
@@ -163,6 +170,50 @@ function deepMergeDefaults(saved) {
   merged.settings.restDays = Array.isArray(merged.settings.restDays)
     ? Array.from(new Set(merged.settings.restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)))
     : [0, 6];
+
+  const validConditions = new Set(['clear', 'cloudy', 'rain', 'snow']);
+  const validSeasons = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
+  const rawWeather = isPlainObject(saved.settings && saved.settings.weather) ? saved.settings.weather : {};
+  let cleanCity = null;
+  if (
+    isPlainObject(rawWeather.city)
+    && Number.isFinite(Number(rawWeather.city.latitude))
+    && Number.isFinite(Number(rawWeather.city.longitude))
+    && typeof rawWeather.city.name === 'string'
+    && rawWeather.city.name.trim()
+  ) {
+    cleanCity = {
+      id: Number(rawWeather.city.id) || 0,
+      name: rawWeather.city.name.trim().slice(0, 80),
+      admin1: typeof rawWeather.city.admin1 === 'string' ? rawWeather.city.admin1.slice(0, 80) : '',
+      country: typeof rawWeather.city.country === 'string' ? rawWeather.city.country.slice(0, 80) : '',
+      countryCode: typeof rawWeather.city.countryCode === 'string' ? rawWeather.city.countryCode.slice(0, 8) : '',
+      latitude: Number(rawWeather.city.latitude),
+      longitude: Number(rawWeather.city.longitude),
+      label: typeof rawWeather.city.label === 'string' && rawWeather.city.label.trim()
+        ? rawWeather.city.label.trim().slice(0, 120)
+        : rawWeather.city.name.trim().slice(0, 120),
+    };
+  }
+  let cleanCached = null;
+  if (isPlainObject(rawWeather.cached) && validConditions.has(rawWeather.cached.condition)) {
+    cleanCached = {
+      condition: rawWeather.cached.condition,
+      wmoCode: Number.isFinite(Number(rawWeather.cached.wmoCode)) ? Number(rawWeather.cached.wmoCode) : 0,
+      temperatureC: Number.isFinite(Number(rawWeather.cached.temperatureC))
+        ? Math.round(Number(rawWeather.cached.temperatureC))
+        : null,
+      isDay: rawWeather.cached.isDay === undefined ? true : Boolean(rawWeather.cached.isDay),
+      fetchedAt: Number.isFinite(Number(rawWeather.cached.fetchedAt)) ? Number(rawWeather.cached.fetchedAt) : 0,
+    };
+  }
+  merged.settings.weather = {
+    mode: rawWeather.mode === 'auto' ? 'auto' : 'manual',
+    condition: validConditions.has(rawWeather.condition) ? rawWeather.condition : 'clear',
+    seasonMode: validSeasons.has(rawWeather.seasonMode) ? rawWeather.seasonMode : 'auto',
+    city: cleanCity,
+    cached: cleanCached,
+  };
 
   const validIds = new Set(SHOP_CATALOG.map((item) => item.id));
   const savedOwned = Array.isArray(merged.inventory.owned)

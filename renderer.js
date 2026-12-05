@@ -3,6 +3,7 @@ import { RoomScene3D } from './src/scene3d.js';
 import { CozyAudioEngine, AMBIENT_CHANNELS } from './src/audio.js';
 import { PomodoroTimer } from './src/pomodoro.js';
 import { initI18n, setLang, t, applyTranslations } from './src/i18n.js';
+import { resolveSeason, searchCities, fetchCurrentWeather } from './src/weather.js';
 import {
   toLocalDateStr,
   computeStatsSummary,
@@ -68,6 +69,7 @@ const btnAudio = document.getElementById('btn-audio');
 const miniAudioToggle = document.getElementById('mini-audio-toggle');
 const btnPixel = document.getElementById('btn-pixel');
 const fpsBadge = document.getElementById('fps-badge');
+const btnWeatherBadge = document.getElementById('btn-weather-badge');
 const btnMixer = document.getElementById('btn-mixer');
 const btnSettings = document.getElementById('btn-settings');
 const btnShop = document.getElementById('btn-shop');
@@ -115,6 +117,15 @@ const chkNotifyWin = document.getElementById('chk-notify-win');
 const chkNotifySound = document.getElementById('chk-notify-sound');
 const chkVacation = document.getElementById('chk-vacation');
 const restDayButtons = Array.from(document.querySelectorAll('.rest-day'));
+const weatherModeButtons = Array.from(document.querySelectorAll('[data-weather-mode]'));
+const weatherAutoBox = document.getElementById('weather-auto-box');
+const weatherManualBox = document.getElementById('weather-manual-box');
+const inputCityQuery = document.getElementById('input-city-query');
+const btnCitySearch = document.getElementById('btn-city-search');
+const weatherCityResults = document.getElementById('weather-city-results');
+const weatherLiveStatus = document.getElementById('weather-live-status');
+const weatherCondButtons = Array.from(document.querySelectorAll('[data-weather-cond]'));
+const seasonModeButtons = Array.from(document.querySelectorAll('[data-season-mode]'));
 
 const moodButtons = Array.from(document.querySelectorAll('[data-mood]'));
 const modeButtons = Array.from(document.querySelectorAll('[data-mode]'));
@@ -133,7 +144,156 @@ let frameIndex = 0;
 let lastFrameTime = 0;
 let rafId = null;
 let toastTimer = null;
+let weatherRefreshTimer = null;
+const WEATHER_REFRESH_MS = 30 * 60 * 1000;
 const startTimeMs = performance.now();
+
+const WEATHER_EMOJI = {
+  clear: '☀️',
+  cloudy: '☁️',
+  rain: '🌧️',
+  snow: '❄️',
+};
+
+function getWeatherState() {
+  return appState?.settings?.weather || {
+    mode: 'manual',
+    condition: 'clear',
+    seasonMode: 'auto',
+    city: null,
+    cached: null,
+  };
+}
+
+function applyWeatherVisualsAndUI(statusMessage = null) {
+  const w = getWeatherState();
+  const mode = w.mode === 'auto' ? 'auto' : 'manual';
+  const effectiveCond = mode === 'auto'
+    ? (w.cached?.condition || w.condition || 'clear')
+    : (w.condition || 'clear');
+  const seasonMode = w.seasonMode || 'auto';
+  const lat = w.city?.latitude ?? -23.5;
+  const effectiveSeason = seasonMode === 'auto' ? resolveSeason(new Date(), lat) : seasonMode;
+
+  scene3d.setWeather(effectiveCond);
+  scene3d.setSeason(effectiveSeason);
+
+  weatherModeButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.weatherMode === mode);
+  });
+  weatherCondButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.weatherCond === (w.condition || 'clear'));
+  });
+  seasonModeButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.seasonMode === seasonMode);
+  });
+
+  weatherAutoBox.classList.toggle('hidden', mode !== 'auto');
+  weatherManualBox.classList.toggle('hidden', mode === 'auto');
+
+  const emoji = WEATHER_EMOJI[effectiveCond] || '☀️';
+  if (mode === 'auto' && w.city) {
+    const tempText = w.cached && Number.isFinite(w.cached.temperatureC)
+      ? `${w.cached.temperatureC}°C`
+      : w.city.name;
+    btnWeatherBadge.textContent = `${emoji} ${tempText}`;
+  } else {
+    btnWeatherBadge.textContent = `${emoji} ${t('weatherBadgeManual')}`;
+  }
+
+  if (statusMessage !== null) {
+    weatherLiveStatus.textContent = statusMessage;
+  } else if (mode === 'auto' && w.city) {
+    const tempSuffix = w.cached && Number.isFinite(w.cached.temperatureC)
+      ? ` · ${w.cached.temperatureC}°C`
+      : '';
+    weatherLiveStatus.textContent = `📍 ${w.city.label || w.city.name}${tempSuffix}`;
+  } else {
+    weatherLiveStatus.textContent = '';
+  }
+
+  renderCurrentFrame();
+}
+
+async function updateWeatherSettings(partialWeather) {
+  if (appState?.settings) {
+    appState.settings.weather = {
+      ...getWeatherState(),
+      ...partialWeather,
+    };
+  }
+  const updated = await platform.updateSettings({ weather: partialWeather });
+  if (updated) {
+    appState = updated;
+  }
+}
+
+async function refreshLiveWeather(showSuccessToast = false) {
+  const w = getWeatherState();
+  if (w.mode !== 'auto' || !w.city) return;
+  try {
+    const data = await fetchCurrentWeather(w.city.latitude, w.city.longitude);
+    await updateWeatherSettings({ cached: data });
+    applyWeatherVisualsAndUI();
+    if (showSuccessToast) {
+      showToast(t('weatherUpdatedToast', {
+        city: w.city.name,
+        temp: data.temperatureC ?? '--',
+      }));
+    }
+  } catch {
+    applyWeatherVisualsAndUI(t('cityOffline'));
+  }
+}
+
+function scheduleWeatherRefresh() {
+  clearInterval(weatherRefreshTimer);
+  weatherRefreshTimer = null;
+  if (getWeatherState().mode === 'auto') {
+    weatherRefreshTimer = setInterval(() => {
+      refreshLiveWeather(false);
+    }, WEATHER_REFRESH_MS);
+  }
+}
+
+async function runCitySearch() {
+  const query = (inputCityQuery.value || '').trim();
+  if (query.length < 2) {
+    weatherCityResults.innerHTML = '';
+    weatherCityResults.classList.add('hidden');
+    return;
+  }
+  try {
+    const results = await searchCities(query, appState?.settings?.lang || 'pt');
+    weatherCityResults.innerHTML = '';
+    if (!results.length) {
+      weatherCityResults.classList.add('hidden');
+      weatherLiveStatus.textContent = t('cityNotFound');
+      return;
+    }
+    weatherLiveStatus.textContent = '';
+    results.forEach((city) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'weather-city-option';
+      btn.textContent = city.label;
+      btn.addEventListener('click', async () => {
+        weatherCityResults.classList.add('hidden');
+        weatherCityResults.innerHTML = '';
+        inputCityQuery.value = city.name;
+        await updateWeatherSettings({ mode: 'auto', city, cached: null });
+        applyWeatherVisualsAndUI();
+        scheduleWeatherRefresh();
+        await refreshLiveWeather(true);
+      });
+      weatherCityResults.appendChild(btn);
+    });
+    weatherCityResults.classList.remove('hidden');
+  } catch {
+    weatherCityResults.classList.add('hidden');
+    weatherLiveStatus.textContent = t('cityOffline');
+  }
+}
 
 function getFrameIntervalMs() {
   const fps = (scene3d.isWalking() || isOrbiting || !isPixelMode) ? 24 : 12;
@@ -511,6 +671,7 @@ function applyLanguage(lang, persist = true) {
   updateAudioLabels();
   updatePomodoroUI(pomodoro.getState(), true);
   refreshStatsUI();
+  applyWeatherVisualsAndUI();
   if (persist) {
     platform.updateSettings({ lang: chosen });
   }
@@ -572,6 +733,13 @@ function hydrateFromState(state) {
   applyLanguage(s.lang || 'pt-BR', false);
   if (state.inventory?.equipped) {
     scene3d.applyDecor(state.inventory.equipped);
+  }
+  inputCityQuery.value = s.weather?.city?.name || '';
+  applyWeatherVisualsAndUI();
+  scheduleWeatherRefresh();
+  if (s.weather?.mode === 'auto' && s.weather?.city) {
+    const stale = !s.weather.cached || (Date.now() - (s.weather.cached.fetchedAt || 0) > 15 * 60 * 1000);
+    if (stale) refreshLiveWeather(false);
   }
 }
 
@@ -730,6 +898,7 @@ btnMixer.addEventListener('click', () => openDrawer(drawerMixer));
 btnSettings.addEventListener('click', () => openDrawer(drawerSettings));
 btnShop.addEventListener('click', () => openDrawer(drawerShop));
 btnStats.addEventListener('click', () => openDrawer(drawerStats));
+btnWeatherBadge.addEventListener('click', () => openDrawer(drawerSettings));
 shopSlotButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     activeShopSlot = btn.dataset.slot || 'all';
@@ -868,6 +1037,39 @@ restDayButtons.forEach((btn) => {
   });
 });
 
+weatherModeButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const mode = btn.dataset.weatherMode === 'auto' ? 'auto' : 'manual';
+    await updateWeatherSettings({ mode });
+    applyWeatherVisualsAndUI();
+    scheduleWeatherRefresh();
+    if (mode === 'auto' && getWeatherState().city) {
+      refreshLiveWeather(true);
+    }
+  });
+});
+
+weatherCondButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const condition = btn.dataset.weatherCond || 'clear';
+    await updateWeatherSettings({ condition });
+    applyWeatherVisualsAndUI();
+  });
+});
+
+seasonModeButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const seasonMode = btn.dataset.seasonMode || 'auto';
+    await updateWeatherSettings({ seasonMode });
+    applyWeatherVisualsAndUI();
+  });
+});
+
+btnCitySearch.addEventListener('click', runCitySearch);
+inputCityQuery.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') runCitySearch();
+});
+
 // Electron events
 platform.onVisibilityChange((visible) => {
   isWindowVisible = visible;
@@ -909,6 +1111,7 @@ async function boot() {
     applyTranslations(document);
     updateAudioLabels();
     updatePomodoroUI(pomodoro.getState(), true);
+    applyWeatherVisualsAndUI();
   }
   updateFpsBadge();
   renderCurrentFrame();

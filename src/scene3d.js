@@ -234,6 +234,12 @@ export class RoomScene3D {
   constructor(canvas) {
     this.canvas = canvas;
     this.moodSetting = 'auto';
+    this.weatherCondition = 'clear';
+    this.seasonKey = 'summer';
+    this.activeRain = false;
+    this.activeSnow = false;
+    this.activeCloudy = false;
+    this.activeFairyEmissive = 0;
     this.pixelMode = true;
     this.audioPlaying = false;
     this.isFocusing = false;
@@ -423,6 +429,18 @@ export class RoomScene3D {
     this.applyMoodConfig();
   }
 
+  setWeather(condition) {
+    const valid = new Set(['clear', 'cloudy', 'rain', 'snow']);
+    this.weatherCondition = valid.has(condition) ? condition : 'clear';
+    this.applyMoodConfig();
+  }
+
+  setSeason(season) {
+    const valid = new Set(['spring', 'summer', 'autumn', 'winter']);
+    this.seasonKey = valid.has(season) ? season : 'summer';
+    this.applySeasonVisuals();
+  }
+
   setAudioPlaying(playing) {
     this.audioPlaying = Boolean(playing);
   }
@@ -594,6 +612,128 @@ export class RoomScene3D {
       this.rainDrops.push(drop);
     }
     this.roomGroup.add(this.rainGroup);
+
+    // 3b. Seasonal Outdoor Window Tree, Snow Sill, Clouds, Snow & Autumn Leaves
+    const outdoorTrunkMat = this.toonMat({ color: 0x5c3a29 });
+    this.windowCanopyMat1 = this.toonMat({ color: 0x4e9e4c });
+    this.windowCanopyMat2 = this.toonMat({ color: 0x6ab85f });
+    const outdoorSnowMat = this.toonMat({ color: 0xf2f7ff });
+
+    this.windowSnowCap = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 2.94), outdoorSnowMat);
+    this.windowSnowCap.position.set(-3.08, 1.02, -0.1);
+    this.windowSnowCap.castShadow = false;
+    this.windowSnowCap.visible = false;
+    this.roomGroup.add(this.windowSnowCap);
+
+    this.windowTreeGroup = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.92, 0.14), outdoorTrunkMat);
+    trunk.position.set(-3.15, 1.38, 0.86);
+    this.windowTreeGroup.add(trunk);
+    const branch = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.34), outdoorTrunkMat);
+    branch.position.set(-3.15, 1.66, 0.72);
+    this.windowTreeGroup.add(branch);
+
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 0.56), this.windowCanopyMat1);
+    c1.position.set(-3.14, 1.96, 0.82);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 0.42), this.windowCanopyMat2);
+    c2.position.set(-3.15, 1.82, 0.56);
+    const c3 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.32, 0.4), this.windowCanopyMat2);
+    c3.position.set(-3.13, 2.16, 0.74);
+    this.windowTreeGroup.add(c1, c2, c3);
+
+    this.windowBlossomsGroup = new THREE.Group();
+    const blossomMat1 = this.toonMat({ color: 0xffb7ce });
+    const blossomMat2 = this.toonMat({ color: 0xffdce8 });
+    [
+      [-3.09, 2.04, 0.72, blossomMat1],
+      [-3.09, 1.84, 0.52, blossomMat2],
+      [-3.09, 2.22, 0.82, blossomMat1],
+      [-3.09, 1.94, 0.95, blossomMat2],
+    ].forEach(([bx, by, bz, mat]) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.08), mat);
+      b.position.set(bx, by, bz);
+      this.windowBlossomsGroup.add(b);
+    });
+    this.windowBlossomsGroup.visible = false;
+    this.windowTreeGroup.add(this.windowBlossomsGroup);
+
+    this.windowTreeSnowGroup = new THREE.Group();
+    const ts1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.54), outdoorSnowMat);
+    ts1.position.set(-3.14, 2.2, 0.82);
+    const ts2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.42), outdoorSnowMat);
+    ts2.position.set(-3.15, 2.01, 0.56);
+    const ts3 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.38), outdoorSnowMat);
+    ts3.position.set(-3.13, 2.34, 0.74);
+    this.windowTreeSnowGroup.add(ts1, ts2, ts3);
+    this.windowTreeSnowGroup.visible = false;
+    this.windowTreeGroup.add(this.windowTreeSnowGroup);
+    this.roomGroup.add(this.windowTreeGroup);
+
+    // Drifting outdoor 3D clouds (hidden during normal pass)
+    this.cloudGroup = new THREE.Group();
+    this.cloudMat = new THREE.MeshBasicMaterial({
+      color: 0xeaf1f8,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.cloudClusters = [];
+    [
+      { y: 2.38, baseZ: -0.9, speed: 0.08, w: 0.62 },
+      { y: 2.18, baseZ: 0.15, speed: 0.055, w: 0.72 },
+      { y: 2.48, baseZ: 0.75, speed: 0.07, w: 0.52 },
+    ].forEach((cfgCloud, idx) => {
+      const cluster = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, cfgCloud.w), this.cloudMat);
+      const puff = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, cfgCloud.w * 0.58), this.cloudMat);
+      puff.position.set(0, 0.1, 0.04);
+      cluster.add(base, puff);
+      cluster.position.set(-3.18, cfgCloud.y, cfgCloud.baseZ);
+      cluster.userData.speed = cfgCloud.speed;
+      cluster.userData.phase = idx * 0.85;
+      this.cloudGroup.add(cluster);
+      this.cloudClusters.push(cluster);
+    });
+    this.cloudGroup.visible = false;
+    this.roomGroup.add(this.cloudGroup);
+
+    // 3D Falling snow particles outside window (hidden during normal pass)
+    this.snowGroup = new THREE.Group();
+    const snowMat = new THREE.MeshBasicMaterial({
+      color: 0xf7fbff,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    this.snowFlakes = [];
+    for (let i = 0; i < 20; i++) {
+      const flake = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.045), snowMat);
+      flake.position.set(-3.14, 1.1 + (i % 5) * 0.38, -1.35 + ((i * 0.19) % 2.45));
+      flake.userData.baseZ = flake.position.z;
+      flake.userData.speed = 0.55 + (i % 4) * 0.14;
+      flake.userData.offset = i * 0.43;
+      this.snowGroup.add(flake);
+      this.snowFlakes.push(flake);
+    }
+    this.snowGroup.visible = false;
+    this.roomGroup.add(this.snowGroup);
+
+    // Drifting autumn leaves outside window (hidden during normal pass)
+    this.autumnGroup = new THREE.Group();
+    const leafMatA = new THREE.MeshBasicMaterial({ color: 0xd96e34, transparent: true, opacity: 0.92, depthWrite: false });
+    const leafMatB = new THREE.MeshBasicMaterial({ color: 0xe8a33c, transparent: true, opacity: 0.92, depthWrite: false });
+    this.autumnLeaves = [];
+    for (let i = 0; i < 10; i++) {
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.055, 0.055), i % 2 === 0 ? leafMatA : leafMatB);
+      leaf.position.set(-3.13, 1.2 + (i % 4) * 0.38, -1.15 + ((i * 0.27) % 2.2));
+      leaf.userData.baseZ = leaf.position.z;
+      leaf.userData.speed = 0.34 + (i % 3) * 0.09;
+      leaf.userData.offset = i * 0.67;
+      this.autumnGroup.add(leaf);
+      this.autumnLeaves.push(leaf);
+    }
+    this.autumnGroup.visible = false;
+    this.roomGroup.add(this.autumnGroup);
 
     // 4. Center Woven Rug
     this.rugMat = this.toonMat({ map: rugTex });
@@ -1518,34 +1658,119 @@ export class RoomScene3D {
     this.roomGroup.add(this.fairyGroup);
   }
 
+  applySeasonVisuals() {
+    if (!this.windowCanopyMat1 || !this.windowCanopyMat2) return;
+    const season = this.seasonKey || 'summer';
+    const isSnowing = this.weatherCondition === 'snow' && this.getActiveMoodKey() !== 'rainy';
+
+    const palettes = {
+      spring: [0x76c768, 0x93db7e],
+      summer: [0x4e9e4c, 0x6ab85f],
+      autumn: [0xd67432, 0xe8a83e],
+      winter: [0x3e6b58, 0x558570],
+    };
+    const [c1, c2] = palettes[season] || palettes.summer;
+    this.windowCanopyMat1.color.setHex(c1);
+    this.windowCanopyMat2.color.setHex(c2);
+
+    if (this.windowBlossomsGroup) {
+      this.windowBlossomsGroup.visible = season === 'spring' && !isSnowing;
+    }
+    if (this.windowTreeSnowGroup) {
+      this.windowTreeSnowGroup.visible = season === 'winter' || isSnowing;
+    }
+    if (this.windowSnowCap) {
+      this.windowSnowCap.visible = season === 'winter' || isSnowing;
+    }
+    if (this.autumnGroup) {
+      this.autumnGroup.visible = season === 'autumn' && !isSnowing && !this.activeRain;
+    }
+  }
+
   applyMoodConfig() {
-    const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
+    const activeMood = this.getActiveMoodKey();
+    const cfg = MOOD_CONFIGS[activeMood];
+    const effectiveWeather = activeMood === 'rainy' ? 'rain' : (this.weatherCondition || 'clear');
+    const isRaining = effectiveWeather === 'rain';
+    const isSnowing = effectiveWeather === 'snow';
+    const isCloudy = effectiveWeather === 'cloudy' || isRaining || isSnowing;
+    const isNight = activeMood === 'night';
+
+    this.activeRain = isRaining;
+    this.activeSnow = isSnowing;
+    this.activeCloudy = isCloudy;
+
     this.postUniforms.uBgColor.value.setHex(cfg.bg);
     this.postUniforms.uOutlineColor.value.setHex(cfg.outline);
     this.skyMat.color.setHex(cfg.sky);
     this.celestialMat.color.setHex(cfg.celestial);
+
+    let sunInt = cfg.sunInt;
+    let sunbeamOpacity = cfg.sunbeamOpacity;
+    let lampInt = cfg.lampInt;
+    let lampEmissive = cfg.lampEmissive;
+    let fairyEmissive = cfg.fairyEmissive;
+
+    if (isRaining && activeMood !== 'rainy') {
+      this.skyMat.color.lerp(new THREE.Color(isNight ? 0x161d30 : 0x6e859e), 0.72);
+      sunInt *= 0.52;
+      sunbeamOpacity = 0;
+      lampInt = Math.max(lampInt, 1.35);
+      lampEmissive = Math.max(lampEmissive, 1.0);
+      fairyEmissive = Math.max(fairyEmissive, 0.8);
+    } else if (isSnowing) {
+      this.skyMat.color.lerp(new THREE.Color(isNight ? 0x202a42 : 0xc6d9eb), 0.65);
+      sunInt *= 0.72;
+      sunbeamOpacity *= 0.2;
+      lampInt = Math.max(lampInt, 1.25);
+      lampEmissive = Math.max(lampEmissive, 0.95);
+      fairyEmissive = Math.max(fairyEmissive, 0.75);
+    } else if (effectiveWeather === 'cloudy') {
+      this.skyMat.color.lerp(new THREE.Color(isNight ? 0x1b2236 : 0x9fb5cc), 0.45);
+      sunInt *= 0.76;
+      sunbeamOpacity *= 0.35;
+    }
+
+    this.activeFairyEmissive = fairyEmissive;
+
+    if (this.celestialMesh) {
+      this.celestialMesh.visible = !isRaining && !isSnowing;
+    }
+    if (this.cloudMat) {
+      this.cloudMat.color.setHex(isNight ? 0x455270 : (activeMood === 'sunset' ? 0xc49eb0 : (isRaining ? 0x9eb0c4 : 0xeaf1f8)));
+    }
+    if (this.cloudGroup) {
+      this.cloudGroup.visible = isCloudy;
+    }
 
     this.hemiLight.color.setHex(cfg.hemiSky);
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.hemiLight.intensity = cfg.hemiInt;
 
     this.sunLight.color.setHex(cfg.sunColor);
-    this.sunLight.intensity = cfg.sunInt;
+    this.sunLight.intensity = sunInt;
     this.sunLight.position.set(...cfg.sunPos);
 
     this.fillLight.color.setHex(cfg.fillColor);
     this.fillLight.intensity = cfg.fillInt;
 
-    this.lampLight.intensity = cfg.lampInt;
+    this.lampLight.intensity = lampInt;
     this.laptopLight.intensity = cfg.laptopInt;
-    this.lampBulbMat.emissiveIntensity = cfg.lampEmissive;
-    this.lanternGlowMat.emissiveIntensity = cfg.lanternEmissive;
+    this.lampBulbMat.emissiveIntensity = lampEmissive;
+    this.lanternGlowMat.emissiveIntensity = isRaining || isSnowing
+      ? Math.max(cfg.lanternEmissive, 0.75)
+      : cfg.lanternEmissive;
 
     this.sunbeamMat.color.setHex(cfg.sunbeamColor);
-    this.sunbeamMat.opacity = cfg.sunbeamOpacity;
-    this.sunbeamGroup.visible = cfg.sunbeamOpacity > 0;
+    this.sunbeamMat.opacity = sunbeamOpacity;
+    this.sunbeamGroup.visible = sunbeamOpacity > 0;
 
-    this.rainGroup.visible = cfg.rain;
+    this.rainGroup.visible = isRaining;
+    if (this.snowGroup) {
+      this.snowGroup.visible = isSnowing;
+    }
+
+    this.applySeasonVisuals();
   }
 
   updateCameraTransform() {
@@ -1766,19 +1991,45 @@ export class RoomScene3D {
     this.plantLeaves.rotation.z = Math.sin(elapsedSec * 1.1) * 0.035;
 
     this.fairyBulbMats.forEach((mat, idx) => {
-      if (cfg.fairyEmissive > 0) {
+      const targetEmissive = this.activeFairyEmissive || cfg.fairyEmissive;
+      if (targetEmissive > 0) {
         const twinkle = 0.75 + 0.25 * Math.sin(elapsedSec * 2.4 + idx * 1.3);
-        mat.emissiveIntensity = cfg.fairyEmissive * twinkle;
+        mat.emissiveIntensity = targetEmissive * twinkle;
       } else {
         mat.emissiveIntensity = 0;
       }
     });
 
-    if (cfg.rain) {
+    if (this.activeCloudy && this.cloudClusters) {
+      this.cloudClusters.forEach((cluster) => {
+        const span = 2.6;
+        const z = -1.4 + (((elapsedSec * cluster.userData.speed + cluster.userData.phase) % 1) * span);
+        cluster.position.z = z;
+      });
+    }
+
+    if (this.activeRain) {
       this.rainDrops.forEach((drop) => {
         const cycle = (elapsedSec * drop.userData.speed + drop.userData.offset) % 1;
         drop.position.y = 2.75 - cycle * 1.7;
         drop.position.z = drop.userData.baseZ - cycle * 0.35;
+      });
+    }
+
+    if (this.activeSnow && this.snowFlakes) {
+      this.snowFlakes.forEach((flake) => {
+        const cycle = (elapsedSec * flake.userData.speed + flake.userData.offset) % 1;
+        flake.position.y = 2.75 - cycle * 1.72;
+        flake.position.z = flake.userData.baseZ + Math.sin(elapsedSec * 2.1 + flake.userData.offset * 5) * 0.11;
+      });
+    }
+
+    if (this.autumnGroup && this.autumnGroup.visible && this.autumnLeaves) {
+      this.autumnLeaves.forEach((leaf) => {
+        const cycle = (elapsedSec * leaf.userData.speed + leaf.userData.offset) % 1;
+        leaf.position.y = 2.65 - cycle * 1.65;
+        leaf.position.z = leaf.userData.baseZ + Math.sin(elapsedSec * 1.7 + leaf.userData.offset * 4) * 0.16;
+        leaf.rotation.x = elapsedSec * 1.5 + leaf.userData.offset;
       });
     }
   }
@@ -1795,6 +2046,9 @@ export class RoomScene3D {
     // 2. Normal pass (hide shadowFloor & glowing/translucent VFX so they never get dark outlines)
     const prevSunbeam = this.sunbeamGroup.visible;
     const prevRain = this.rainGroup.visible;
+    const prevSnow = this.snowGroup.visible;
+    const prevCloud = this.cloudGroup.visible;
+    const prevAutumn = this.autumnGroup.visible;
     const prevSleepZ = this.sleepZ.visible;
     this.shadowFloor.visible = false;
     this.fairyGroup.visible = false;
@@ -1802,6 +2056,9 @@ export class RoomScene3D {
     this.sleepZ.visible = false;
     this.sunbeamGroup.visible = false;
     this.rainGroup.visible = false;
+    this.snowGroup.visible = false;
+    this.cloudGroup.visible = false;
+    this.autumnGroup.visible = false;
 
     this.scene.overrideMaterial = this.normalMaterial;
     this.renderer.setClearColor(0x000000, 1);
@@ -1816,6 +2073,9 @@ export class RoomScene3D {
     this.sleepZ.visible = prevSleepZ;
     this.sunbeamGroup.visible = prevSunbeam;
     this.rainGroup.visible = prevRain;
+    this.snowGroup.visible = prevSnow;
+    this.cloudGroup.visible = prevCloud;
+    this.autumnGroup.visible = prevAutumn;
 
     // 3. Delicate 1px sel-out outline post-pass to screen
     this.renderer.setRenderTarget(null);

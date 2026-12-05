@@ -664,6 +664,84 @@ body.drawer-open #corner-timer {
   color: #a99b93;
 }
 
+.weather-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #f3e6d3;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.weather-badge:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.weather-subbox {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.weather-city-row {
+  display: flex;
+  gap: 4px;
+}
+
+.weather-city-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 224, 178, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f6efe9;
+  font-size: 10px;
+  outline: none;
+}
+
+.weather-city-row input::placeholder {
+  color: #a99b93;
+}
+
+.weather-city-results {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 88px;
+  overflow-y: auto;
+}
+
+.weather-city-option {
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6efe9;
+}
+
+.weather-city-option:hover {
+  background: rgba(245, 185, 113, 0.24);
+}
+
+.weather-status {
+  font-size: 9.5px;
+  color: #d8c8bc;
+  line-height: 1.3;
+}
+
+.weather-cond-group,
+.weather-season-group {
+  flex-wrap: wrap;
+}
+
+.weather-cond-group .seg-btn,
+.weather-season-group .seg-btn {
+  padding: 3px 5px;
+  font-size: 9.5px;
+}
+
 .hidden {
   display: none !important;
 }

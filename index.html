@@ -208,6 +208,38 @@
           </div>
         </div>
 
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="weatherSectionTitle">Clima & Estações</span>
+          <div class="seg-group" id="weather-mode-group">
+            <button class="seg-btn" data-weather-mode="auto" data-i18n="weatherModeAuto">Ao vivo</button>
+            <button class="seg-btn active" data-weather-mode="manual" data-i18n="weatherModeManual">Manual</button>
+          </div>
+          <div id="weather-auto-box" class="weather-subbox hidden">
+            <div class="weather-city-row">
+              <input id="input-city-query" type="text" maxlength="60" placeholder="Buscar cidade (ex: São Paulo, Tokyo)..." data-i18n-placeholder="cityPlaceholder" />
+              <button id="btn-city-search" class="seg-btn" data-i18n="citySearchBtn">Buscar</button>
+            </div>
+            <div id="weather-city-results" class="weather-city-results hidden"></div>
+            <div id="weather-live-status" class="weather-status"></div>
+          </div>
+          <div id="weather-manual-box" class="weather-subbox">
+            <div class="seg-group weather-cond-group">
+              <button class="seg-btn active" data-weather-cond="clear" data-i18n="weatherClear">☀️ Limpo</button>
+              <button class="seg-btn" data-weather-cond="cloudy" data-i18n="weatherCloudy">☁️ Nublado</button>
+              <button class="seg-btn" data-weather-cond="rain" data-i18n="weatherRain">🌧️ Chuva</button>
+              <button class="seg-btn" data-weather-cond="snow" data-i18n="weatherSnow">❄️ Neve</button>
+            </div>
+          </div>
+          <span class="section-label" style="margin-top:4px" data-i18n="seasonLabel">Estação na janela</span>
+          <div class="seg-group weather-season-group">
+            <button class="seg-btn active" data-season-mode="auto" data-i18n="seasonAuto">Auto</button>
+            <button class="seg-btn" data-season-mode="spring" data-i18n="seasonSpring">🌸 Prim.</button>
+            <button class="seg-btn" data-season-mode="summer" data-i18n="seasonSummer">☀️ Verão</button>
+            <button class="seg-btn" data-season-mode="autumn" data-i18n="seasonAutumn">🍂 Outono</button>
+            <button class="seg-btn" data-season-mode="winter" data-i18n="seasonWinter">❄️ Inverno</button>
+          </div>
+        </div>
+
         <div class="drawer-section shortcuts-box">
           <span class="section-label" data-i18n="shortcutsLabel">Atalhos globais</span>
           <span class="shortcuts-text" data-i18n="shortcutsText">Ctrl+Alt+P (Focar/Pausar) · Ctrl+Alt+R (Mostrar/Ocultar)</span>
@@ -275,6 +307,7 @@
 
         <div class="audio-pill">
           <button id="btn-audio" class="action-btn">♫ Som: Off</button>
+          <button id="btn-weather-badge" class="weather-badge" title="Clima">☀️ Manual</button>
           <span id="fps-badge" class="fps-badge">Pixel 3D · 12 fps</span>
         </div>
       </footer>

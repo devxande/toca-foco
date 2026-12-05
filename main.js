@@ -493,12 +493,20 @@ app.whenReady().then(() => {
         }
       : appState.settings.audio;
 
+    const nextWeather = partial.weather
+      ? {
+          ...appState.settings.weather,
+          ...partial.weather,
+        }
+      : appState.settings.weather;
+
     appState = deepMergeDefaults({
       ...appState,
       settings: {
         ...appState.settings,
         ...partial,
         audio: nextAudio,
+        weather: nextWeather,
       },
     });
 
