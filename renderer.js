@@ -3,6 +3,12 @@ import { RoomScene3D } from './src/scene3d.js';
 import { CozyAudioEngine, AMBIENT_CHANNELS } from './src/audio.js';
 import { PomodoroTimer } from './src/pomodoro.js';
 import { initI18n, setLang, t, applyTranslations } from './src/i18n.js';
+import {
+  toLocalDateStr,
+  computeStatsSummary,
+  buildHeatmapGrid,
+  getRecentSessions,
+} from './src/stats.js';
 
 const platform = window.platform || {
   setMode: async (m) => {
@@ -18,6 +24,9 @@ const platform = window.platform || {
   updateSettings: async () => null,
   setCurrentTask: async () => null,
   recordSession: async () => ({ credited: false }),
+  getShopCatalog: async () => [],
+  buyItem: async () => ({ ok: false }),
+  equipItem: async () => ({ ok: false }),
   notify: () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
@@ -61,6 +70,8 @@ const btnPixel = document.getElementById('btn-pixel');
 const fpsBadge = document.getElementById('fps-badge');
 const btnMixer = document.getElementById('btn-mixer');
 const btnSettings = document.getElementById('btn-settings');
+const btnShop = document.getElementById('btn-shop');
+const btnStats = document.getElementById('btn-stats');
 const btnPin = document.getElementById('btn-pin');
 const btnHide = document.getElementById('btn-hide');
 const btnClose = document.getElementById('btn-close');
@@ -70,6 +81,18 @@ const btnMiniExpand = document.getElementById('mini-expand');
 const drawerBackdrop = document.getElementById('drawer-backdrop');
 const drawerMixer = document.getElementById('drawer-mixer');
 const drawerSettings = document.getElementById('drawer-settings');
+const drawerShop = document.getElementById('drawer-shop');
+const drawerStats = document.getElementById('drawer-stats');
+const shopCoinCountEl = document.getElementById('shop-coin-count');
+const shopSlotButtons = Array.from(document.querySelectorAll('[data-slot]'));
+const shopGridEl = document.getElementById('shop-grid');
+const kpiTodayEl = document.getElementById('kpi-today');
+const kpiWeekEl = document.getElementById('kpi-week');
+const kpiTotalEl = document.getElementById('kpi-total');
+const kpiStreakEl = document.getElementById('kpi-streak');
+const dogProgressChipEl = document.getElementById('dog-progress-chip');
+const heatmapGridEl = document.getElementById('heatmap-grid');
+const recentSessionsListEl = document.getElementById('recent-sessions-list');
 const trackTitleEl = document.getElementById('track-title');
 const btnTrackPrev = document.getElementById('btn-track-prev');
 const btnTrackNext = document.getElementById('btn-track-next');
@@ -100,6 +123,8 @@ const scene3d = new RoomScene3D(canvas);
 const audio = new CozyAudioEngine();
 
 let appState = null;
+let shopCatalog = [];
+let activeShopSlot = 'all';
 let currentMode = '2x';
 let isPixelMode = true;
 let isOrbiting = false;
@@ -135,27 +160,21 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3200);
 }
 
-function getTodayDateStr() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 function refreshStatsUI() {
   if (!appState) return;
-  coinCountEl.textContent = String(appState.economy.coins || 0);
-  statCoinsEl.textContent = t('statsCoins', { coins: appState.economy.coins || 0 });
+  const coins = appState.economy.coins || 0;
+  coinCountEl.textContent = String(coins);
+  shopCoinCountEl.textContent = String(coins);
+  statCoinsEl.textContent = t('statsCoins', { coins });
 
-  const today = getTodayDateStr();
-  const todayMin = (appState.sessions || [])
-    .filter((s) => s.date === today)
-    .reduce((acc, s) => acc + (Number(s.minutes) || 0), 0);
-  statTodayEl.textContent = t('statsToday', { min: todayMin });
+  const today = toLocalDateStr(new Date());
+  const summary = computeStatsSummary(appState.sessions || [], today);
+  statTodayEl.textContent = t('statsToday', { min: summary.todayMinutes });
 
   const cat = appState.companions.cat;
   const plant = appState.companions.plant;
+  const dog = appState.companions.dog || { unlocked: false, stage: 1, mood: 'happy' };
+
   statCatEl.textContent = t('statsCat', {
     stage: cat.stage,
     status: t(cat.mood === 'bored' ? 'statusBored' : 'statusHappy'),
@@ -165,7 +184,134 @@ function refreshStatsUI() {
     status: t(plant.wilted ? 'statusWilted' : 'statusLush'),
   });
 
-  scene3d.setCompanions({ cat, plant });
+  // Stats drawer KPIs, Heatmap & recent sessions
+  kpiTodayEl.textContent = t('statsToday', { min: summary.todayMinutes });
+  kpiWeekEl.textContent = t('statsWeek', { min: summary.weekMinutes });
+  kpiTotalEl.textContent = t('statsTotal', { min: summary.totalMinutes });
+  kpiStreakEl.textContent = t('statsStreak', { days: summary.currentStreak });
+
+  if (dog.unlocked) {
+    dogProgressChipEl.textContent = t('dogUnlockedLabel', {
+      stage: dog.stage,
+      status: t(dog.mood === 'bored' ? 'statusBored' : 'statusHappy'),
+    });
+  } else {
+    const cur = Math.min(600, appState.economy.totalFocusMinutes || 0);
+    dogProgressChipEl.textContent = t('dogProgress', { cur, target: 600 });
+  }
+
+  renderHeatmap(today);
+  renderRecentSessions();
+  renderShopGrid();
+  scene3d.setCompanions({ cat, plant, dog });
+}
+
+function renderHeatmap(todayStr) {
+  if (!heatmapGridEl || !appState) return;
+  const cells = buildHeatmapGrid(appState.sessions || [], todayStr, 84);
+  heatmapGridEl.innerHTML = '';
+  for (const c of cells) {
+    const el = document.createElement('div');
+    el.className = 'heat-cell';
+    el.dataset.level = String(c.level);
+    el.title = `${c.date}: ${c.minutes} min`;
+    heatmapGridEl.appendChild(el);
+  }
+}
+
+function renderRecentSessions() {
+  if (!recentSessionsListEl || !appState) return;
+  const recent = getRecentSessions(appState.sessions || [], 8);
+  recentSessionsListEl.innerHTML = '';
+  if (recent.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'session-row';
+    empty.textContent = t('noSessionsYet');
+    recentSessionsListEl.appendChild(empty);
+    return;
+  }
+  for (const s of recent) {
+    const row = document.createElement('div');
+    row.className = 'session-row';
+    const taskSpan = document.createElement('span');
+    taskSpan.className = 'session-task';
+    taskSpan.textContent = s.task || (s.completed ? t('phaseFocus') : 'Pomodoro');
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'session-meta';
+    metaSpan.textContent = `${s.date} · ${s.minutes}m · +${s.coins}🪙`;
+    row.append(taskSpan, metaSpan);
+    recentSessionsListEl.appendChild(row);
+  }
+}
+
+function renderShopGrid() {
+  if (!shopGridEl || !appState || shopCatalog.length === 0) return;
+  const owned = new Set(appState.inventory?.owned || []);
+  const equipped = appState.inventory?.equipped || {};
+  const items = activeShopSlot === 'all'
+    ? shopCatalog
+    : shopCatalog.filter((it) => it.slot === activeShopSlot);
+
+  shopGridEl.innerHTML = '';
+  for (const item of items) {
+    const isOwned = owned.has(item.id);
+    const isEquipped = equipped[item.slot] === item.id;
+
+    const card = document.createElement('div');
+    card.className = `shop-card${isEquipped ? ' is-equipped' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'shop-card-top';
+    const icon = document.createElement('span');
+    icon.className = 'shop-icon';
+    icon.textContent = item.icon;
+    const name = document.createElement('span');
+    name.className = 'shop-name';
+    name.textContent = t(item.nameKey);
+    top.append(icon, name);
+
+    const bottom = document.createElement('div');
+    bottom.className = 'shop-card-bottom';
+    const price = document.createElement('span');
+    price.className = 'shop-price';
+    price.textContent = item.price === 0 ? t('shopFree') : `${item.price} 🪙`;
+
+    const btn = document.createElement('button');
+    if (isEquipped) {
+      btn.className = 'shop-btn equipped';
+      btn.textContent = t('shopEquipped');
+      btn.disabled = true;
+    } else if (isOwned) {
+      btn.className = 'shop-btn equip';
+      btn.textContent = t('shopEquip');
+      btn.addEventListener('click', async () => {
+        const res = await platform.equipItem(item.id);
+        if (res?.ok && res.state) {
+          appState = res.state;
+          scene3d.applyDecor(appState.inventory.equipped);
+          refreshStatsUI();
+        }
+      });
+    } else {
+      btn.className = 'shop-btn';
+      btn.textContent = t('shopBuy');
+      btn.addEventListener('click', async () => {
+        const res = await platform.buyItem(item.id);
+        if (res?.ok && res.state) {
+          appState = res.state;
+          scene3d.applyDecor(appState.inventory.equipped);
+          refreshStatsUI();
+          showToast(t('shopBoughtToast', { name: t(item.nameKey) }));
+        } else if (res?.error === 'insufficient_coins') {
+          showToast(t('shopNoCoinsToast', { coins: item.price }));
+        }
+      });
+    }
+
+    bottom.append(price, btn);
+    card.append(top, bottom);
+    shopGridEl.appendChild(card);
+  }
 }
 
 function updateAudioLabels() {
@@ -230,8 +376,10 @@ const pomodoro = new PomodoroTimer({
         t('notifSessionTitle'),
         t('notifSessionBody', { min: minutes, coins: res?.coinsEarned ?? minutes })
       );
-      if (res?.leveledUp) {
-        const names = appState.settings.lang === 'en' ? 'Cat & Plant' : 'Gato e Planta';
+      if (res?.dogUnlocked) {
+        showToast(t('dogUnlockedToast'));
+      } else if (res?.leveledUp) {
+        const names = appState.settings.lang === 'en' ? 'Companions' : 'Companheiros';
         showToast(t('toastLevelUp', { companions: names }));
       } else {
         showToast(t('toastSessionDone', { coins: res?.coinsEarned ?? minutes, xp: res?.xpGain ?? (minutes + 5) }));
@@ -325,16 +473,25 @@ function openDrawer(drawerEl) {
     document.body.classList.add('drawer-open');
     btnMixer.classList.toggle('active', drawerEl === drawerMixer);
     btnSettings.classList.toggle('active', drawerEl === drawerSettings);
+    btnShop.classList.toggle('active', drawerEl === drawerShop);
+    btnStats.classList.toggle('active', drawerEl === drawerStats);
+    if (drawerEl === drawerShop || drawerEl === drawerStats) {
+      refreshStatsUI();
+    }
   }
 }
 
 function closeDrawers() {
   drawerMixer.classList.add('hidden');
   drawerSettings.classList.add('hidden');
+  drawerShop.classList.add('hidden');
+  drawerStats.classList.add('hidden');
   drawerBackdrop.classList.add('hidden');
   document.body.classList.remove('drawer-open');
   btnMixer.classList.remove('active');
   btnSettings.classList.remove('active');
+  btnShop.classList.remove('active');
+  btnStats.classList.remove('active');
 }
 
 function applyLanguage(lang, persist = true) {
@@ -413,6 +570,9 @@ function hydrateFromState(state) {
   });
 
   applyLanguage(s.lang || 'pt-BR', false);
+  if (state.inventory?.equipped) {
+    scene3d.applyDecor(state.inventory.equipped);
+  }
 }
 
 function renderCurrentFrame() {
@@ -568,6 +728,15 @@ btnPixel.addEventListener('click', () => applyPixelMode(!isPixelMode, true));
 
 btnMixer.addEventListener('click', () => openDrawer(drawerMixer));
 btnSettings.addEventListener('click', () => openDrawer(drawerSettings));
+btnShop.addEventListener('click', () => openDrawer(drawerShop));
+btnStats.addEventListener('click', () => openDrawer(drawerStats));
+shopSlotButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeShopSlot = btn.dataset.slot || 'all';
+    shopSlotButtons.forEach((b) => b.classList.toggle('active', b === btn));
+    renderShopGrid();
+  });
+});
 drawerBackdrop.addEventListener('click', closeDrawers);
 document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
   btn.addEventListener('click', closeDrawers);
@@ -727,7 +896,12 @@ async function boot() {
   audio.onTrackChange = () => updateAudioLabels();
   await audio.loadManifest();
 
-  const loaded = await platform.loadState();
+  const [loaded, catalog] = await Promise.all([
+    platform.loadState(),
+    platform.getShopCatalog(),
+  ]);
+  shopCatalog = Array.isArray(catalog) ? catalog : [];
+
   if (loaded) {
     hydrateFromState(loaded);
   } else {

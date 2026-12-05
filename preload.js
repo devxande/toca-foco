@@ -13,11 +13,14 @@ contextBridge.exposeInMainWorld('platform', {
   hideToTray: () => ipcRenderer.send('window:hide'),
   quit: () => ipcRenderer.send('app:quit'),
 
-  // Persistence, settings, tasks & sessions
+  // Persistence, settings, tasks, sessions & shop
   loadState: () => ipcRenderer.invoke('state:load'),
   updateSettings: (partialSettings) => ipcRenderer.invoke('settings:update', partialSettings),
   setCurrentTask: (task) => ipcRenderer.invoke('task:set', task),
   recordSession: (payload) => ipcRenderer.invoke('session:record', payload),
+  getShopCatalog: () => ipcRenderer.invoke('shop:catalog'),
+  buyItem: (itemId) => ipcRenderer.invoke('shop:buy', itemId),
+  equipItem: (itemId) => ipcRenderer.invoke('shop:equip', itemId),
 
   // Native Windows notifications
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),

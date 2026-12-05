@@ -1,8 +1,49 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DOG_UNLOCK_MINUTES = 600; // 10 hours of accumulated focus
+
+const SHOP_CATALOG = [
+  // Rug slot
+  { id: 'rug_classic', slot: 'rug', price: 0, nameKey: 'itemRugClassic', icon: '🧶' },
+  { id: 'rug_botanical', slot: 'rug', price: 30, nameKey: 'itemRugBotanical', icon: '🌿' },
+  { id: 'rug_starlight', slot: 'rug', price: 75, nameKey: 'itemRugStarlight', icon: '✨' },
+
+  // Poster slot
+  { id: 'poster_coffee', slot: 'poster', price: 0, nameKey: 'itemPosterCoffee', icon: '☕' },
+  { id: 'poster_fuji', slot: 'poster', price: 25, nameKey: 'itemPosterFuji', icon: '🗻' },
+  { id: 'poster_cat', slot: 'poster', price: 60, nameKey: 'itemPosterCat', icon: '🌙' },
+
+  // Desk lamp slot
+  { id: 'lamp_classic', slot: 'lamp', price: 0, nameKey: 'itemLampClassic', icon: '💡' },
+  { id: 'lamp_mushroom', slot: 'lamp', price: 45, nameKey: 'itemLampMushroom', icon: '🍄' },
+  { id: 'lamp_brass', slot: 'lamp', price: 90, nameKey: 'itemLampBrass', icon: '🏮' },
+
+  // Fairy lights slot
+  { id: 'lights_warm', slot: 'lights', price: 0, nameKey: 'itemLightsWarm', icon: '✨' },
+  { id: 'lights_pastel', slot: 'lights', price: 40, nameKey: 'itemLightsPastel', icon: '🌈' },
+
+  // Shelf accent slot
+  { id: 'shelf_classic', slot: 'shelf', price: 0, nameKey: 'itemShelfClassic', icon: '📚' },
+  { id: 'shelf_plush', slot: 'shelf', price: 50, nameKey: 'itemShelfPlush', icon: '🧸' },
+  { id: 'shelf_globe', slot: 'shelf', price: 85, nameKey: 'itemShelfGlobe', icon: '🌍' },
+
+  // Sofa pillows slot
+  { id: 'pillow_classic', slot: 'pillow', price: 0, nameKey: 'itemPillowClassic', icon: '🛋️' },
+  { id: 'pillow_sunset', slot: 'pillow', price: 35, nameKey: 'itemPillowSunset', icon: '🌅' },
+];
+
+const DEFAULT_OWNED = SHOP_CATALOG.filter((item) => item.price === 0).map((item) => item.id);
+const DEFAULT_EQUIPPED = {
+  rug: 'rug_classic',
+  poster: 'poster_coffee',
+  lamp: 'lamp_classic',
+  lights: 'lights_warm',
+  shelf: 'shelf_classic',
+  pillow: 'pillow_classic',
+};
 
 function toLocalDateStr(date = new Date()) {
   const y = date.getFullYear();
@@ -63,7 +104,12 @@ function createDefaultState() {
     companions: {
       cat: { stage: 1, xp: 0, mood: 'happy' },
       plant: { stage: 1, xp: 0, wilted: false },
+      dog: { unlocked: false, stage: 1, xp: 0, mood: 'happy' },
       lastActiveDate: null,
+    },
+    inventory: {
+      owned: [...DEFAULT_OWNED],
+      equipped: { ...DEFAULT_EQUIPPED },
     },
     sessions: [],
     currentTask: '',
@@ -84,7 +130,6 @@ function mergeObjects(defaults, source) {
     } else if (Array.isArray(defVal)) {
       out[key] = Array.isArray(srcVal) ? [...srcVal] : [...defVal];
     } else if (isPlainObject(defVal)) {
-      // Allow nullable object fields such as windowPos
       if (srcVal === null) {
         out[key] = null;
       } else if (isPlainObject(srcVal)) {
@@ -106,7 +151,6 @@ function deepMergeDefaults(saved) {
   const merged = mergeObjects(defaults, saved);
   merged.schemaVersion = SCHEMA_VERSION;
 
-  // Handle nullable settings.windowPos explicitly since default is null
   if (isPlainObject(saved.settings) && isPlainObject(saved.settings.windowPos)) {
     const { x, y } = saved.settings.windowPos;
     if (Number.isFinite(x) && Number.isFinite(y)) {
@@ -116,10 +160,28 @@ function deepMergeDefaults(saved) {
     }
   }
 
-  // Clamp restDays to valid weekday ints 0..6
   merged.settings.restDays = Array.isArray(merged.settings.restDays)
     ? Array.from(new Set(merged.settings.restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)))
     : [0, 6];
+
+  const validIds = new Set(SHOP_CATALOG.map((item) => item.id));
+  const savedOwned = Array.isArray(merged.inventory.owned)
+    ? merged.inventory.owned.filter((id) => validIds.has(id))
+    : [];
+  merged.inventory.owned = Array.from(new Set([...DEFAULT_OWNED, ...savedOwned]));
+
+  const ownedSet = new Set(merged.inventory.owned);
+  for (const slot of Object.keys(DEFAULT_EQUIPPED)) {
+    const eqId = merged.inventory.equipped[slot];
+    const catalogItem = SHOP_CATALOG.find((item) => item.id === eqId && item.slot === slot);
+    if (!catalogItem || !ownedSet.has(eqId)) {
+      merged.inventory.equipped[slot] = DEFAULT_EQUIPPED[slot];
+    }
+  }
+
+  if (merged.economy.totalFocusMinutes >= DOG_UNLOCK_MINUTES) {
+    merged.companions.dog.unlocked = true;
+  }
 
   merged.sessions = Array.isArray(saved.sessions) ? saved.sessions.slice(-1000) : [];
   merged.currentTask = typeof saved.currentTask === 'string' ? saved.currentTask.slice(0, 120) : '';
@@ -158,6 +220,9 @@ function evaluateCompanionCare(state, todayDateStr = toLocalDateStr(new Date()))
   if (missedWorkDays >= 3) {
     state.companions.cat.mood = 'bored';
     state.companions.plant.wilted = true;
+    if (state.companions.dog && state.companions.dog.unlocked) {
+      state.companions.dog.mood = 'bored';
+    }
   }
   return state;
 }
@@ -175,6 +240,7 @@ function recordFocusSession(state, payload = {}) {
       coinsEarned: 0,
       xpGain: 0,
       leveledUp: false,
+      dogUnlocked: false,
     };
   }
 
@@ -191,9 +257,18 @@ function recordFocusSession(state, payload = {}) {
     state.economy.partialSessions += 1;
   }
 
+  let dogUnlocked = false;
+  if (!state.companions.dog.unlocked && state.economy.totalFocusMinutes >= DOG_UNLOCK_MINUTES) {
+    state.companions.dog.unlocked = true;
+    dogUnlocked = true;
+  }
+
   // Focusing always cheers up companions and waters the plant
   state.companions.cat.mood = 'happy';
   state.companions.plant.wilted = false;
+  if (state.companions.dog.unlocked) {
+    state.companions.dog.mood = 'happy';
+  }
   state.companions.lastActiveDate = dateStr;
 
   let xpGain = 0;
@@ -202,15 +277,24 @@ function recordFocusSession(state, payload = {}) {
     xpGain = creditedMinutes + 5;
     const prevCatStage = state.companions.cat.stage;
     const prevPlantStage = state.companions.plant.stage;
+    const prevDogStage = state.companions.dog.stage;
 
     state.companions.cat.xp += xpGain;
     state.companions.plant.xp += xpGain;
     state.companions.cat.stage = computeStage(state.companions.cat.xp);
     state.companions.plant.stage = computeStage(state.companions.plant.xp);
 
+    let dogLeveled = false;
+    if (state.companions.dog.unlocked && !dogUnlocked) {
+      state.companions.dog.xp += xpGain;
+      state.companions.dog.stage = computeStage(state.companions.dog.xp);
+      dogLeveled = state.companions.dog.stage > prevDogStage;
+    }
+
     leveledUp =
       state.companions.cat.stage > prevCatStage ||
-      state.companions.plant.stage > prevPlantStage;
+      state.companions.plant.stage > prevPlantStage ||
+      dogLeveled;
   }
 
   const entry = {
@@ -234,8 +318,42 @@ function recordFocusSession(state, payload = {}) {
     coinsEarned,
     xpGain,
     leveledUp,
+    dogUnlocked,
     entry,
   };
+}
+
+function getShopCatalog() {
+  return SHOP_CATALOG.map((item) => ({ ...item }));
+}
+
+function buyShopItem(state, itemId) {
+  const item = SHOP_CATALOG.find((x) => x.id === itemId);
+  if (!item) {
+    return { ok: false, error: 'not_found', state };
+  }
+  if (state.inventory.owned.includes(item.id)) {
+    return { ok: false, error: 'already_owned', state };
+  }
+  if (state.economy.coins < item.price) {
+    return { ok: false, error: 'insufficient_coins', state };
+  }
+  state.economy.coins -= item.price;
+  state.inventory.owned.push(item.id);
+  state.inventory.equipped[item.slot] = item.id;
+  return { ok: true, item, state };
+}
+
+function equipShopItem(state, itemId) {
+  const item = SHOP_CATALOG.find((x) => x.id === itemId);
+  if (!item) {
+    return { ok: false, error: 'not_found', state };
+  }
+  if (!state.inventory.owned.includes(item.id)) {
+    return { ok: false, error: 'not_owned', state };
+  }
+  state.inventory.equipped[item.slot] = item.id;
+  return { ok: true, item, state };
 }
 
 function tryReadJson(targetPath) {
@@ -272,12 +390,17 @@ function saveStateAtomic(filePath, state) {
 
 module.exports = {
   SCHEMA_VERSION,
+  DOG_UNLOCK_MINUTES,
+  SHOP_CATALOG,
   toLocalDateStr,
   createDefaultState,
   deepMergeDefaults,
   computeStage,
   evaluateCompanionCare,
   recordFocusSession,
+  getShopCatalog,
+  buyShopItem,
+  equipShopItem,
   loadState,
   saveStateAtomic,
 };

@@ -272,3 +272,128 @@ export function createLaptopScreenTexture() {
 
   return finalizeTexture(canvas);
 }
+
+/**
+ * 64x48 sage/emerald woven botanical pixel rug (Shop item).
+ */
+export function createBotanicalRugTexture() {
+  const { canvas, ctx } = createPixelCanvas(64, 48);
+  ctx.fillStyle = '#5f7d64';
+  ctx.fillRect(0, 0, 64, 48);
+
+  ctx.fillStyle = '#8fb08c';
+  ctx.fillRect(2, 2, 60, 44);
+  ctx.fillStyle = '#d9e3cc';
+  ctx.fillRect(5, 5, 54, 38);
+  ctx.fillStyle = '#6c8c6f';
+  ctx.fillRect(8, 8, 48, 32);
+
+  // Leafy sprigs across center
+  for (let cx = 16; cx <= 48; cx += 16) {
+    ctx.fillStyle = '#b9cfa8';
+    ctx.fillRect(cx, 16, 1, 16);
+    ctx.fillStyle = '#e8f0d8';
+    ctx.fillRect(cx - 3, 18, 3, 2);
+    ctx.fillRect(cx + 1, 21, 3, 2);
+    ctx.fillRect(cx - 3, 25, 3, 2);
+    ctx.fillRect(cx + 1, 28, 3, 2);
+  }
+
+  return finalizeTexture(canvas);
+}
+
+/**
+ * 64x48 deep twilight indigo rug with golden stars & crescent moon (Shop item).
+ */
+export function createStarlightRugTexture() {
+  const { canvas, ctx } = createPixelCanvas(64, 48);
+  ctx.fillStyle = '#2b2547';
+  ctx.fillRect(0, 0, 64, 48);
+
+  ctx.fillStyle = '#d9b166';
+  ctx.fillRect(2, 2, 60, 44);
+  ctx.fillStyle = '#362e59';
+  ctx.fillRect(4, 4, 56, 40);
+  ctx.fillStyle = '#251f40';
+  ctx.fillRect(8, 8, 48, 32);
+
+  // Center golden crescent moon
+  ctx.fillStyle = '#ffe08a';
+  ctx.fillRect(29, 17, 6, 14);
+  ctx.fillRect(27, 19, 8, 10);
+  ctx.fillStyle = '#251f40';
+  ctx.fillRect(32, 18, 5, 12);
+
+  // Scattered twinkling pixel stars
+  const stars = [[14, 14], [19, 30], [45, 15], [49, 29], [22, 18], [41, 27]];
+  ctx.fillStyle = '#fff0b8';
+  stars.forEach(([sx, sy]) => {
+    ctx.fillRect(sx, sy, 2, 2);
+  });
+
+  return finalizeTexture(canvas);
+}
+
+/**
+ * 32x32 pastel sunset Mount Fuji pixel poster (Shop item).
+ */
+export function createFujiPosterTexture() {
+  const { canvas, ctx } = createPixelCanvas(32, 32);
+  ctx.fillStyle = '#f2a288';
+  ctx.fillRect(0, 0, 32, 18);
+  ctx.fillStyle = '#f7c999';
+  ctx.fillRect(0, 12, 32, 8);
+
+  // Sun
+  ctx.fillStyle = '#ffeeb0';
+  ctx.fillRect(21, 5, 5, 5);
+
+  // Mountain silhouette & snow cap
+  ctx.fillStyle = '#534770';
+  for (let r = 0; r < 14; r++) {
+    ctx.fillRect(16 - r, 12 + r, r * 2, 1);
+  }
+  ctx.fillStyle = '#fff7ed';
+  for (let r = 0; r < 5; r++) {
+    ctx.fillRect(16 - r, 12 + r, r * 2, 1);
+  }
+
+  // Foreground lake reflection
+  ctx.fillStyle = '#403b63';
+  ctx.fillRect(0, 25, 32, 7);
+  ctx.fillStyle = '#e8968b';
+  ctx.fillRect(11, 27, 10, 1);
+  ctx.fillRect(13, 29, 6, 1);
+
+  return finalizeTexture(canvas);
+}
+
+/**
+ * 32x32 twilight moon & sleeping cat pixel poster (Shop item).
+ */
+export function createCatPosterTexture() {
+  const { canvas, ctx } = createPixelCanvas(32, 32);
+  ctx.fillStyle = '#1e2142';
+  ctx.fillRect(0, 0, 32, 32);
+
+  ctx.fillStyle = '#ffe59c';
+  ctx.fillRect(19, 5, 6, 7);
+  ctx.fillStyle = '#1e2142';
+  ctx.fillRect(21, 6, 5, 5);
+
+  // Stars
+  ctx.fillStyle = '#d9e3ff';
+  [[6, 7], [11, 11], [9, 17], [25, 16]].forEach(([x, y]) => ctx.fillRect(x, y, 1, 1));
+
+  // Cozy windowsill & cat silhouette
+  ctx.fillStyle = '#4a3242';
+  ctx.fillRect(0, 24, 32, 8);
+  ctx.fillStyle = '#d98448';
+  ctx.fillRect(10, 19, 9, 5);
+  ctx.fillRect(11, 16, 2, 3);
+  ctx.fillRect(16, 16, 2, 3);
+  ctx.fillStyle = '#fbe4c4';
+  ctx.fillRect(13, 21, 3, 2);
+
+  return finalizeTexture(canvas);
+}

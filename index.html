@@ -83,6 +83,58 @@
       </div>
     </section>
 
+    <!-- Shop Drawer -->
+    <section id="drawer-shop" class="drawer drawer-wide hidden" aria-label="Decor Shop">
+      <header class="drawer-header">
+        <span data-i18n="shopTitle">Loja do Quarto</span>
+        <div class="drawer-header-right">
+          <span class="coin-pill compact">🪙 <span id="shop-coin-count">0</span></span>
+          <button class="icon-btn drawer-close" data-close-drawer>×</button>
+        </div>
+      </header>
+      <div class="drawer-body">
+        <div class="shop-tabs">
+          <button class="pill active" data-slot="all" data-i18n="shopSlotAll">Todos</button>
+          <button class="pill" data-slot="rug" data-i18n="shopSlotRug">Tapete</button>
+          <button class="pill" data-slot="poster" data-i18n="shopSlotPoster">Quadro</button>
+          <button class="pill" data-slot="lamp" data-i18n="shopSlotLamp">Luminária</button>
+          <button class="pill" data-slot="lights" data-i18n="shopSlotLights">Luzinhas</button>
+          <button class="pill" data-slot="shelf" data-i18n="shopSlotShelf">Estante</button>
+          <button class="pill" data-slot="pillow" data-i18n="shopSlotPillow">Almofadas</button>
+        </div>
+        <div id="shop-grid" class="shop-grid"></div>
+      </div>
+    </section>
+
+    <!-- Stats & Heatmap Drawer -->
+    <section id="drawer-stats" class="drawer drawer-wide hidden" aria-label="Focus Statistics">
+      <header class="drawer-header">
+        <span data-i18n="statsTitle">Estatísticas & Foco</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+      <div class="drawer-body">
+        <div class="stats-strip">
+          <span id="kpi-today" class="stat-chip">Hoje: 0 min</span>
+          <span id="kpi-week" class="stat-chip">7 dias: 0m</span>
+          <span id="kpi-total" class="stat-chip">Total: 0m</span>
+          <span id="kpi-streak" class="stat-chip">Sequência: 0d</span>
+        </div>
+
+        <div class="drawer-section">
+          <div class="row-between">
+            <span class="section-label" data-i18n="heatmapLabel">Atividade (12 semanas)</span>
+            <span id="dog-progress-chip" class="stat-chip">Cachorro: 0/600 min</span>
+          </div>
+          <div id="heatmap-grid" class="heatmap-grid"></div>
+        </div>
+
+        <div class="drawer-section">
+          <span class="section-label" data-i18n="recentSessions">Sessões recentes</span>
+          <div id="recent-sessions-list" class="sessions-list"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Settings Drawer -->
     <section id="drawer-settings" class="drawer hidden" aria-label="Settings">
       <header class="drawer-header">
@@ -195,6 +247,8 @@
             <button class="pill" data-mode="3x">3×</button>
             <button class="pill" data-mode="mini" data-i18n="modeMini">Mini</button>
           </div>
+          <button id="btn-shop" class="icon-btn" data-i18n-title="shopBtnTitle" title="Loja de Decoração">🛍</button>
+          <button id="btn-stats" class="icon-btn" data-i18n-title="statsBtnTitle" title="Estatísticas e Heatmap">📊</button>
           <button id="btn-mixer" class="icon-btn" data-i18n-title="mixerBtnTitle" title="Mixer de áudio e faixas">♫</button>
           <button id="btn-settings" class="icon-btn" data-i18n-title="settingsBtnTitle" title="Configurações">⚙</button>
           <button id="btn-pin" class="icon-btn active" data-i18n-title="pinTitle" title="Sempre no topo">📌</button>

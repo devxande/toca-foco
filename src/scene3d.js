@@ -5,9 +5,13 @@ import {
   createWallpaperTexture,
   createWainscotTexture,
   createRugTexture,
+  createBotanicalRugTexture,
+  createStarlightRugTexture,
   createQuiltTexture,
   createSofaTexture,
   createPosterTexture,
+  createFujiPosterTexture,
+  createCatPosterTexture,
   createLaptopScreenTexture,
 } from './textures3d.js';
 
@@ -196,24 +200,25 @@ const OUTLINE_FRAGMENT_SHADER = `
   }
 `;
 
-const DESK_SEAT = { x: 1.14, y: 0.56, z: -1.18, rotY: 0 };
-const SOFA_SEAT = { x: 1.74, y: 0.49, z: 1.48, rotY: Math.PI / 2 };
+const AVATAR_STATIONS = {
+  desk: { x: 1.14, y: 0.56, z: -1.18, rotY: 0, seated: true },
+  sofa: { x: 1.74, y: 0.49, z: 1.48, rotY: Math.PI / 2, seated: true },
+  window: { x: -1.82, y: 0.57, z: -0.15, rotY: Math.PI / 2, seated: false },
+  plant: { x: -1.58, y: 0.57, z: -1.78, rotY: Math.PI / 4, seated: false },
+  stretch: { x: 0.25, y: 0.57, z: 0.35, rotY: -Math.PI / 4, seated: false },
+  bed: { x: -1.25, y: 0.49, z: 1.56, rotY: -Math.PI / 2, seated: true },
+};
 
-const PATH_TO_SOFA = [
-  { x: 0.56, y: 0.57, z: -1.12 },
-  { x: 0.72, y: 0.57, z: -0.15 },
-  { x: 1.24, y: 0.57, z: 0.55 },
-  { x: 1.32, y: 0.57, z: 1.48 },
-  { x: SOFA_SEAT.x, y: SOFA_SEAT.y, z: SOFA_SEAT.z },
-];
+const IDLE_STATION_KEYS = ['sofa', 'window', 'plant', 'stretch', 'bed'];
+const HUB_POS = { x: 0.35, y: 0.57, z: -0.05 };
+const DESK_EXIT_POS = { x: 0.56, y: 0.57, z: -1.12 };
+const SOFA_EXIT_POS = { x: 1.32, y: 0.57, z: 1.48 };
+const BED_EXIT_POS = { x: -0.68, y: 0.57, z: 1.56 };
 
-const PATH_TO_DESK = [
-  { x: 1.32, y: 0.57, z: 1.48 },
-  { x: 1.24, y: 0.57, z: 0.55 },
-  { x: 0.72, y: 0.57, z: -0.15 },
-  { x: 0.56, y: 0.57, z: -1.12 },
-  { x: DESK_SEAT.x, y: DESK_SEAT.y, z: DESK_SEAT.z },
-];
+const CAT_PUFF_POS = { x: -0.38, y: 0.32, z: -0.58 };
+const CAT_RUG_POS = { x: 0.52, y: 0.06, z: -0.12 };
+const DOG_REST_POS = { x: -0.42, y: 0.06, z: 1.08 };
+const DOG_PLAY_POS = { x: 0.18, y: 0.06, z: 0.72 };
 
 function normalizeAngleDiff(target, current) {
   let diff = (target - current) % (Math.PI * 2);
@@ -233,9 +238,23 @@ export class RoomScene3D {
     this.walkTargetPose = 'sofa';
     this.walkQueue = [];
     this.walkCycle = 0;
+    this.idleSwitchTimer = 26;
     this.lastElapsedSec = null;
     this.catState = { stage: 1, mood: 'happy' };
+    this.catMode = 'puff';
+    this.catSwitchTimer = 30;
     this.plantState = { stage: 1, wilted: false };
+    this.dogState = { unlocked: false, stage: 1, mood: 'happy' };
+    this.dogMode = 'rest';
+    this.dogSwitchTimer = 24;
+    this.equippedDecor = {
+      rug: 'rug_classic',
+      poster: 'poster_coffee',
+      lamp: 'lamp_classic',
+      lights: 'lights_warm',
+      shelf: 'shelf_classic',
+      pillow: 'pillow_classic',
+    };
     this.displayWidth = 640;
     this.displayHeight = 360;
 
@@ -467,6 +486,15 @@ export class RoomScene3D {
     const posterTex = createPosterTexture();
     const laptopTex = createLaptopScreenTexture();
 
+    this.textures = {
+      rug_classic: rugTex,
+      rug_botanical: createBotanicalRugTexture(),
+      rug_starlight: createStarlightRugTexture(),
+      poster_coffee: posterTex,
+      poster_fuji: createFujiPosterTexture(),
+      poster_cat: createCatPosterTexture(),
+    };
+
     const shellMat = this.toonMat({ color: 0x3b241c });
     const trimMat = this.toonMat({ color: 0x5c3726 });
     const woodMidMat = this.toonMat({ color: 0x9e633b });
@@ -565,8 +593,8 @@ export class RoomScene3D {
     this.roomGroup.add(this.rainGroup);
 
     // 4. Center Woven Rug
-    const rugMat = this.toonMat({ map: rugTex });
-    this.addBox(this.roomGroup, 2.85, 0.03, 2.15, rugMat, 0.25, 0.045, 0.42);
+    this.rugMat = this.toonMat({ map: rugTex });
+    this.addBox(this.roomGroup, 2.85, 0.03, 2.15, this.rugMat, 0.25, 0.045, 0.42);
 
     // 5. Cozy Bed + Bedside Record Player Stool (front-left)
     this.buildBed(woodMidMat, woodLightMat, trimMat, brassMat, quiltTex);
@@ -577,8 +605,9 @@ export class RoomScene3D {
     // 7. Corner Potted Monstera
     this.buildPlant();
 
-    // 8. Knitted Floor Puff & Plump Sleeping Tabby Cat
+    // 8. Knitted Floor Puff & Autonomous Tabby Cat + Unlockable Dog
     this.buildCatNook();
+    this.buildDog();
 
     // 9. Study Workstation & Chibi Avatar
     this.buildStudyArea(woodMidMat, woodLightMat, trimMat, brassMat, laptopTex);
@@ -631,8 +660,8 @@ export class RoomScene3D {
     lounge.position.set(1.85, 0.04, 1.48);
 
     const sofaMat = this.toonMat({ map: sofaTex });
-    const pillowCoralMat = this.toonMat({ color: 0xd97d64 });
-    const pillowSageMat = this.toonMat({ color: 0x7c9c82 });
+    this.pillow1Mat = this.toonMat({ color: 0xd97d64 });
+    this.pillow2Mat = this.toonMat({ color: 0x7c9c82 });
 
     // Cute cream mini-sofa facing toward center rug (-X)
     this.addBox(lounge, 0.92, 0.26, 1.62, sofaMat, 0.08, 0.2, 0);     // seat base
@@ -644,9 +673,9 @@ export class RoomScene3D {
       this.addBox(lounge, 0.1, 0.08, 0.1, woodMidMat, fx, 0.04, fz);
     });
     // Throw pillows
-    const p1 = this.addBox(lounge, 0.14, 0.28, 0.34, pillowCoralMat, 0.24, 0.44, -0.42);
+    const p1 = this.addBox(lounge, 0.14, 0.28, 0.34, this.pillow1Mat, 0.24, 0.44, -0.42);
     p1.rotation.z = 0.25;
-    const p2 = this.addBox(lounge, 0.14, 0.26, 0.32, pillowSageMat, 0.24, 0.43, 0.44);
+    const p2 = this.addBox(lounge, 0.14, 0.26, 0.32, this.pillow2Mat, 0.24, 0.43, 0.44);
     p2.rotation.z = 0.22;
 
     // Low wooden coffee table in front of sofa (shifted slightly left for a clean walking corridor)
@@ -765,9 +794,9 @@ export class RoomScene3D {
     puffCap.receiveShadow = true;
     nook.add(puffCap);
 
-    // Upgraded plump loaf Tabby Cat
+    // Upgraded plump loaf Tabby Cat (placed on roomGroup so it can trot between puff & rug)
     this.catGroup = new THREE.Group();
-    this.catGroup.position.set(0, 0.27, 0);
+    this.catGroup.position.set(CAT_PUFF_POS.x, CAT_PUFF_POS.y, CAT_PUFF_POS.z);
 
     const furMat = this.toonMat({ color: 0xe89046 });
     const stripeMat = this.toonMat({ color: 0xa85525 });
@@ -822,8 +851,51 @@ export class RoomScene3D {
     this.sleepZ.position.set(0.24, 0.45, 0.06);
     this.catGroup.add(this.sleepZ);
 
-    nook.add(this.catGroup);
     this.roomGroup.add(nook);
+    this.roomGroup.add(this.catGroup);
+  }
+
+  buildDog() {
+    // Unlockable chibi Shiba/Corgi pup (visible once totalFocusMinutes >= 600)
+    this.dogGroup = new THREE.Group();
+    this.dogGroup.position.set(DOG_REST_POS.x, DOG_REST_POS.y, DOG_REST_POS.z);
+    this.dogGroup.rotation.y = 0.5;
+    this.dogGroup.visible = false;
+
+    const coatMat = this.toonMat({ color: 0xd99b52 });
+    const creamMat = this.toonMat({ color: 0xfff1dc });
+    const noseMat = new THREE.MeshBasicMaterial({ color: 0x24171a });
+    const earMat = this.toonMat({ color: 0xb87535 });
+    const bandanaMat = this.toonMat({ color: 0xd95757 });
+
+    // Body + cream chest + legs
+    this.dogBody = this.addBox(this.dogGroup, 0.48, 0.24, 0.34, coatMat, 0, 0.18, 0);
+    this.addBox(this.dogGroup, 0.2, 0.18, 0.35, creamMat, 0.12, 0.15, 0, false);
+    [[-0.14, -0.1], [-0.14, 0.1], [0.14, -0.1], [0.14, 0.1]].forEach(([lx, lz]) => {
+      this.addBox(this.dogGroup, 0.09, 0.12, 0.09, creamMat, lx, 0.06, lz);
+    });
+
+    // Head + snout + pointy ears
+    this.dogHead = new THREE.Group();
+    this.dogHead.position.set(0.22, 0.3, 0);
+    this.addBox(this.dogHead, 0.28, 0.26, 0.28, coatMat, 0, 0, 0);
+    this.addBox(this.dogHead, 0.14, 0.12, 0.18, creamMat, 0.12, -0.05, 0, false);
+    this.addBox(this.dogHead, 0.05, 0.04, 0.05, noseMat, 0.19, -0.02, 0, false);
+    this.dogEarL = this.addBox(this.dogHead, 0.07, 0.12, 0.07, earMat, -0.02, 0.17, -0.09);
+    this.dogEarR = this.addBox(this.dogHead, 0.07, 0.12, 0.07, earMat, -0.02, 0.17, 0.09);
+    this.dogGroup.add(this.dogHead);
+
+    // Stage 4 cozy red bandana collar
+    this.dogCollar = this.addBox(this.dogGroup, 0.1, 0.14, 0.3, bandanaMat, 0.14, 0.22, 0, false);
+    this.dogCollar.visible = false;
+
+    // Curled wagging tail
+    this.dogTailPivot = new THREE.Group();
+    this.dogTailPivot.position.set(-0.24, 0.26, 0);
+    this.addBox(this.dogTailPivot, 0.1, 0.16, 0.09, coatMat, -0.04, 0.07, 0);
+    this.dogGroup.add(this.dogTailPivot);
+
+    this.roomGroup.add(this.dogGroup);
   }
 
   buildStudyArea(woodMidMat, woodLightMat, trimMat, brassMat, laptopTex) {
@@ -884,26 +956,58 @@ export class RoomScene3D {
     }
     desk.add(this.steamGroup);
 
-    // Articulated Desk Lamp
-    const lampMetal = this.toonMat({ color: 0x3b4459 });
+    // Desk Lamps (3 swappable shop variants at x=0.86, z=-0.2)
     this.lampBulbMat = new THREE.MeshStandardMaterial({
       color: 0xffe49e,
       emissive: 0xffb347,
       emissiveIntensity: 0.1,
     });
-    this.addBox(desk, 0.24, 0.04, 0.24, lampMetal, 0.86, 1.03, -0.2);
-    const arm1 = this.addBox(desk, 0.05, 0.38, 0.05, lampMetal, 0.9, 1.22, -0.22);
+
+    // Variant 1: Classic articulated desk lamp
+    this.lampClassicGroup = new THREE.Group();
+    const lampMetal = this.toonMat({ color: 0x3b4459 });
+    this.addBox(this.lampClassicGroup, 0.24, 0.04, 0.24, lampMetal, 0.86, 1.03, -0.2);
+    const arm1 = this.addBox(this.lampClassicGroup, 0.05, 0.38, 0.05, lampMetal, 0.9, 1.22, -0.22);
     arm1.rotation.z = -0.22;
-    const arm2 = this.addBox(desk, 0.05, 0.32, 0.05, lampMetal, 0.8, 1.48, -0.2);
+    const arm2 = this.addBox(this.lampClassicGroup, 0.05, 0.32, 0.05, lampMetal, 0.8, 1.48, -0.2);
     arm2.rotation.z = 0.55;
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 8), lampMetal);
     shade.position.set(0.68, 1.56, -0.18);
     shade.rotation.z = 0.45;
     shade.castShadow = true;
-    desk.add(shade);
+    this.lampClassicGroup.add(shade);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), this.lampBulbMat);
     bulb.position.set(0.65, 1.5, -0.17);
-    desk.add(bulb);
+    this.lampClassicGroup.add(bulb);
+    desk.add(this.lampClassicGroup);
+
+    // Variant 2: Cozy Mushroom Lamp
+    this.lampMushroomGroup = new THREE.Group();
+    const mushStemMat = this.toonMat({ color: 0xf7efe0 });
+    const mushCapMat = this.toonMat({ color: 0xd96b59 });
+    const mStem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.28, 8), mushStemMat);
+    mStem.position.set(0.84, 1.15, -0.2);
+    mStem.castShadow = true;
+    this.lampMushroomGroup.add(mStem);
+    const mCap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.18, 8), mushCapMat);
+    mCap.position.set(0.84, 1.36, -0.2);
+    mCap.castShadow = true;
+    this.lampMushroomGroup.add(mCap);
+    const mGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 8), this.lampBulbMat);
+    mGlow.position.set(0.84, 1.27, -0.2);
+    this.lampMushroomGroup.add(mGlow);
+    this.lampMushroomGroup.visible = false;
+    desk.add(this.lampMushroomGroup);
+
+    // Variant 3: Vintage Brass Banker Lamp
+    this.lampBrassGroup = new THREE.Group();
+    const emeraldShadeMat = this.toonMat({ color: 0x3b8763 });
+    this.addBox(this.lampBrassGroup, 0.26, 0.05, 0.22, brassMat, 0.84, 1.035, -0.2);
+    this.addBox(this.lampBrassGroup, 0.06, 0.34, 0.06, brassMat, 0.84, 1.22, -0.2);
+    this.addBox(this.lampBrassGroup, 0.26, 0.12, 0.18, emeraldShadeMat, 0.78, 1.4, -0.2);
+    this.addBox(this.lampBrassGroup, 0.16, 0.05, 0.1, this.lampBulbMat, 0.78, 1.33, -0.2, false);
+    this.lampBrassGroup.visible = false;
+    desk.add(this.lampBrassGroup);
 
     this.roomGroup.add(desk);
 
@@ -986,7 +1090,7 @@ export class RoomScene3D {
 
     this.avatarUpper.add(this.avatarHead);
 
-    // Open cozy book held while relaxing on the sofa (hidden when focusing at desk)
+    // Open cozy book held while relaxing on the sofa
     this.avatarBook = new THREE.Group();
     this.avatarBook.position.set(0, 0.22, -0.44);
     this.avatarBook.rotation.x = 0.45;
@@ -995,6 +1099,16 @@ export class RoomScene3D {
     this.avatarBook.visible = false;
     this.avatarUpper.add(this.avatarBook);
 
+    // Cute watering can held while watering the corner monstera
+    this.wateringCan = new THREE.Group();
+    this.wateringCan.position.set(0.26, 0.2, -0.44);
+    const canMat = this.toonMat({ color: 0x62a8b8 });
+    this.addBox(this.wateringCan, 0.18, 0.16, 0.2, canMat, 0, 0, 0, false);
+    const spout = this.addBox(this.wateringCan, 0.05, 0.05, 0.22, canMat, 0, 0.04, -0.18, false);
+    spout.rotation.x = -0.35;
+    this.wateringCan.visible = false;
+    this.avatarUpper.add(this.wateringCan);
+
     this.avatarGroup.add(this.avatarUpper);
     this.roomGroup.add(this.avatarGroup);
     this.applySeatedPose('sofa');
@@ -1002,6 +1116,32 @@ export class RoomScene3D {
 
   isWalking() {
     return this.avatarPose === 'walking';
+  }
+
+  buildWalkPath(fromPose, toPose) {
+    const target = AVATAR_STATIONS[toPose];
+    const waypoints = [];
+
+    if (fromPose === 'desk') {
+      waypoints.push({ ...DESK_EXIT_POS });
+    } else if (fromPose === 'sofa') {
+      waypoints.push({ ...SOFA_EXIT_POS });
+    } else if (fromPose === 'bed') {
+      waypoints.push({ ...BED_EXIT_POS });
+    }
+
+    waypoints.push({ ...HUB_POS });
+
+    if (toPose === 'desk') {
+      waypoints.push({ ...DESK_EXIT_POS });
+    } else if (toPose === 'sofa') {
+      waypoints.push({ ...SOFA_EXIT_POS });
+    } else if (toPose === 'bed') {
+      waypoints.push({ ...BED_EXIT_POS });
+    }
+
+    waypoints.push({ x: target.x, y: target.y, z: target.z });
+    return waypoints;
   }
 
   setFocusActive(isFocusing, immediate = false) {
@@ -1019,58 +1159,72 @@ export class RoomScene3D {
       return;
     }
 
-    if (this.avatarPose === desiredPose && this.walkQueue.length === 0) {
-      return;
+    if (this.isFocusing) {
+      if (this.avatarPose === 'desk' && this.walkQueue.length === 0) return;
+      if (this.avatarPose === 'walking' && this.walkTargetPose === 'desk') return;
+      this.startWalkTo('desk');
+    } else {
+      // Returning from focus to idle routine: walk to sofa (then cycle randomly)
+      if (IDLE_STATION_KEYS.includes(this.avatarPose) && this.walkQueue.length === 0) return;
+      if (this.avatarPose === 'walking' && IDLE_STATION_KEYS.includes(this.walkTargetPose)) return;
+      this.idleSwitchTimer = 24 + Math.random() * 10;
+      this.startWalkTo('sofa');
     }
-    if (this.avatarPose === 'walking' && this.walkTargetPose === desiredPose) {
-      return;
-    }
+  }
 
-    // Start smooth walk (or reverse smoothly if interrupted mid-walk)
-    this.walkTargetPose = desiredPose;
+  startWalkTo(targetPose) {
+    if (!this.avatarGroup || !AVATAR_STATIONS[targetPose]) return;
+    const fromPose = this.avatarPose;
+    this.walkTargetPose = targetPose;
     this.avatarPose = 'walking';
     this.avatarBook.visible = false;
+    this.wateringCan.visible = false;
     this.seatedThighs.visible = false;
     this.legLPivot.position.set(-0.11, 0.06, 0);
     this.legRPivot.position.set(0.11, 0.06, 0);
 
-    const fullPath = desiredPose === 'desk' ? PATH_TO_DESK : PATH_TO_SOFA;
-    // If already mid-walk, slice from closest upcoming waypoint to avoid jumping backward
-    if (this.avatarGroup.position.distanceTo(new THREE.Vector3(DESK_SEAT.x, DESK_SEAT.y, DESK_SEAT.z)) > 0.25 &&
-        this.avatarGroup.position.distanceTo(new THREE.Vector3(SOFA_SEAT.x, SOFA_SEAT.y, SOFA_SEAT.z)) > 0.25) {
-      let bestIdx = 0;
-      let bestDist = Infinity;
-      fullPath.forEach((wp, idx) => {
-        const d = Math.hypot(wp.x - this.avatarGroup.position.x, wp.z - this.avatarGroup.position.z);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = idx;
-        }
-      });
-      this.walkQueue = fullPath.slice(bestIdx).map((p) => ({ ...p }));
+    if (fromPose === 'walking') {
+      // Already standing in corridor: route cleanly through hub to target
+      const target = AVATAR_STATIONS[targetPose];
+      const tail = [{ ...HUB_POS }];
+      if (targetPose === 'desk') tail.push({ ...DESK_EXIT_POS });
+      else if (targetPose === 'sofa') tail.push({ ...SOFA_EXIT_POS });
+      else if (targetPose === 'bed') tail.push({ ...BED_EXIT_POS });
+      tail.push({ x: target.x, y: target.y, z: target.z });
+      this.walkQueue = tail;
     } else {
-      this.walkQueue = fullPath.map((p) => ({ ...p }));
+      this.walkQueue = this.buildWalkPath(fromPose, targetPose);
     }
   }
 
   applySeatedPose(pose) {
     if (!this.avatarGroup) return;
+    const station = AVATAR_STATIONS[pose] || AVATAR_STATIONS.sofa;
     this.avatarPose = pose;
     this.walkTargetPose = pose;
     this.walkQueue = [];
 
-    const seat = pose === 'desk' ? DESK_SEAT : SOFA_SEAT;
-    this.avatarGroup.position.set(seat.x, seat.y, seat.z);
-    this.avatarGroup.rotation.y = seat.rotY;
-    this.seatedThighs.visible = true;
-    this.legLPivot.position.set(-0.11, 0.08, -0.26);
-    this.legRPivot.position.set(0.11, 0.08, -0.26);
+    this.avatarGroup.position.set(station.x, station.y, station.z);
+    this.avatarGroup.rotation.y = station.rotY;
+
+    if (station.seated) {
+      this.seatedThighs.visible = true;
+      this.legLPivot.position.set(-0.11, 0.08, -0.26);
+      this.legRPivot.position.set(0.11, 0.08, -0.26);
+    } else {
+      this.seatedThighs.visible = false;
+      this.legLPivot.position.set(-0.11, 0.06, 0);
+      this.legRPivot.position.set(0.11, 0.06, 0);
+    }
     this.legLPivot.rotation.x = 0;
     this.legRPivot.rotation.x = 0;
+    this.armL.rotation.set(0, 0, 0);
+    this.armR.rotation.set(0, 0, 0);
     this.avatarBook.visible = pose === 'sofa';
+    this.wateringCan.visible = pose === 'plant';
   }
 
-  setCompanions({ cat, plant } = {}) {
+  setCompanions({ cat, plant, dog } = {}) {
     if (cat) {
       this.catState = {
         stage: Math.max(1, Math.min(4, Number(cat.stage) || 1)),
@@ -1081,6 +1235,13 @@ export class RoomScene3D {
       this.plantState = {
         stage: Math.max(1, Math.min(4, Number(plant.stage) || 1)),
         wilted: Boolean(plant.wilted),
+      };
+    }
+    if (dog) {
+      this.dogState = {
+        unlocked: Boolean(dog.unlocked),
+        stage: Math.max(1, Math.min(4, Number(dog.stage) || 1)),
+        mood: dog.mood === 'bored' ? 'bored' : 'happy',
       };
     }
     this.applyCompanionVisuals();
@@ -1114,19 +1275,74 @@ export class RoomScene3D {
       this.plantLeafMat1.color.setHex(wilted ? 0x7c8545 : 0x5ea651);
       this.plantLeafMat2.color.setHex(wilted ? 0x949e56 : 0x7ac462);
     }
+
+    if (this.dogGroup) {
+      this.dogGroup.visible = Boolean(this.dogState.unlocked);
+      const dogScales = [0.84, 0.96, 1.08, 1.18];
+      const ds = dogScales[(this.dogState.stage || 1) - 1] || 0.84;
+      this.dogGroup.scale.setScalar(ds);
+      if (this.dogCollar) {
+        this.dogCollar.visible = this.dogState.stage >= 4;
+      }
+      const boredDog = this.dogState.mood === 'bored';
+      if (this.dogEarL) this.dogEarL.rotation.x = boredDog ? 0.42 : 0;
+      if (this.dogEarR) this.dogEarR.rotation.x = boredDog ? 0.42 : 0;
+    }
+  }
+
+  applyDecor(equipped = {}) {
+    this.equippedDecor = { ...this.equippedDecor, ...equipped };
+    const eq = this.equippedDecor;
+
+    if (this.rugMat && this.textures[eq.rug]) {
+      this.rugMat.map = this.textures[eq.rug];
+      this.rugMat.needsUpdate = true;
+    }
+    if (this.posterMat && this.textures[eq.poster]) {
+      this.posterMat.map = this.textures[eq.poster];
+      this.posterMat.needsUpdate = true;
+    }
+    if (this.lampClassicGroup) {
+      this.lampClassicGroup.visible = eq.lamp === 'lamp_classic';
+      this.lampMushroomGroup.visible = eq.lamp === 'lamp_mushroom';
+      this.lampBrassGroup.visible = eq.lamp === 'lamp_brass';
+    }
+    if (this.shelfClassicGroup) {
+      this.shelfClassicGroup.visible = eq.shelf === 'shelf_classic';
+      this.shelfPlushGroup.visible = eq.shelf === 'shelf_plush';
+      this.shelfGlobeGroup.visible = eq.shelf === 'shelf_globe';
+    }
+    if (this.pillow1Mat && this.pillow2Mat) {
+      if (eq.pillow === 'pillow_sunset') {
+        this.pillow1Mat.color.setHex(0xe8a156);
+        this.pillow2Mat.color.setHex(0xc46b84);
+      } else {
+        this.pillow1Mat.color.setHex(0xd97d64);
+        this.pillow2Mat.color.setHex(0x7c9c82);
+      }
+    }
+    if (this.fairyBulbMats) {
+      const pastelColors = [0xffb3c6, 0xffe29a, 0xa8f0d4, 0xb3d4ff];
+      this.fairyBulbMats.forEach((mat, idx) => {
+        const hex = eq.lights === 'lights_pastel' ? pastelColors[idx % pastelColors.length] : 0xffc65c;
+        mat.color.setHex(hex);
+        mat.emissive.setHex(hex);
+      });
+    }
   }
 
   buildWallDecor(woodMidMat, trimMat, posterTex) {
-    // 1. Framed Pixel Coffee Chalkboard Poster
+    // 1. Framed Pixel Chalkboard Poster (swappable texture)
     this.addBox(this.roomGroup, 1.06, 0.96, 0.06, trimMat, 1.55, 2.25, -2.9);
+    this.posterMat = this.toonMat({ map: posterTex });
     const posterMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(0.92, 0.82),
-      this.toonMat({ map: posterTex })
+      this.posterMat
     );
     posterMesh.position.set(1.55, 2.25, -2.865);
     this.roomGroup.add(posterMesh);
 
-    // 2. Floating Wooden Bookshelf + Trailing Vine + Mini Lantern
+    // 2. Floating Wooden Bookshelf + Swappable Shelf Accents
     this.addBox(this.roomGroup, 1.48, 0.08, 0.34, woodMidMat, 0.1, 2.1, -2.76);
     const bookColors = [0xc95d57, 0x5e8b9c, 0xdba65c, 0x6c916a, 0x8f6b8d];
     bookColors.forEach((col, i) => {
@@ -1142,8 +1358,37 @@ export class RoomScene3D {
         -2.76
       );
     });
-    const plateMat = this.toonMat({ color: 0xf2eadc });
-    this.addBox(this.roomGroup, 0.22, 0.22, 0.05, plateMat, 0.24, 2.25, -2.84);
+
+    // Shelf accent variant 1: Classic ceramic plate
+    this.shelfClassicGroup = new THREE.Group();
+    this.addBox(this.shelfClassicGroup, 0.22, 0.22, 0.05, this.toonMat({ color: 0xf2eadc }), 0.24, 2.25, -2.84);
+    this.roomGroup.add(this.shelfClassicGroup);
+
+    // Shelf accent variant 2: Cozy Bear Plush
+    this.shelfPlushGroup = new THREE.Group();
+    const bearMat = this.toonMat({ color: 0xb87b4b });
+    const snoutMat = this.toonMat({ color: 0xf2d9bc });
+    this.addBox(this.shelfPlushGroup, 0.18, 0.18, 0.14, bearMat, 0.24, 2.23, -2.76);
+    this.addBox(this.shelfPlushGroup, 0.16, 0.14, 0.14, bearMat, 0.24, 2.37, -2.76);
+    this.addBox(this.shelfPlushGroup, 0.06, 0.06, 0.05, bearMat, 0.18, 2.45, -2.76, false);
+    this.addBox(this.shelfPlushGroup, 0.06, 0.06, 0.05, bearMat, 0.3, 2.45, -2.76, false);
+    this.addBox(this.shelfPlushGroup, 0.08, 0.06, 0.04, snoutMat, 0.24, 2.35, -2.68, false);
+    this.shelfPlushGroup.visible = false;
+    this.roomGroup.add(this.shelfPlushGroup);
+
+    // Shelf accent variant 3: Desk Globe
+    this.shelfGlobeGroup = new THREE.Group();
+    this.addBox(this.shelfGlobeGroup, 0.14, 0.04, 0.14, trimMat, 0.24, 2.16, -2.76);
+    this.addBox(this.shelfGlobeGroup, 0.04, 0.1, 0.04, trimMat, 0.24, 2.22, -2.76);
+    const globeSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 8, 8),
+      this.toonMat({ color: 0x5c96bd })
+    );
+    globeSphere.position.set(0.24, 2.34, -2.76);
+    globeSphere.castShadow = true;
+    this.shelfGlobeGroup.add(globeSphere);
+    this.shelfGlobeGroup.visible = false;
+    this.roomGroup.add(this.shelfGlobeGroup);
 
     // Trailing green vine hanging gently from left end of shelf
     const vineMat1 = this.toonMat({ color: 0x5da34f });
@@ -1282,20 +1527,90 @@ export class RoomScene3D {
     this.clockMinPivot.rotation.z = -(minFrac / 60) * Math.PI * 2;
     this.clockHourPivot.rotation.z = -(hrFrac / 12) * Math.PI * 2;
 
+    // Autonomous cat: alternates gently between puff nap and rug play when happy
     const boredCat = this.catState.mood === 'bored';
-    const breath = 1 + Math.sin(elapsedSec * (boredCat ? 1.3 : 2.1)) * (boredCat ? 0.025 : 0.045);
-    this.catBody.scale.set(1, breath, 1);
-    this.catTailPivot.rotation.y = boredCat ? 0 : Math.sin(elapsedSec * 1.4) * 0.16;
     if (!boredCat) {
-      this.catEarL.rotation.z = Math.sin(elapsedSec * 5.0) > 0.94 ? 0.18 : 0;
+      this.catSwitchTimer -= dt;
+      if (this.catSwitchTimer <= 0) {
+        this.catMode = this.catMode === 'puff' ? 'rug' : 'puff';
+        this.catSwitchTimer = 28 + Math.random() * 16;
+      }
     } else {
-      this.catEarL.rotation.z = 0;
+      this.catMode = 'puff';
     }
-    const zCycle = (elapsedSec * (boredCat ? 0.35 : 0.65)) % 1;
-    this.sleepZ.position.y = 0.4 + zCycle * 0.36;
-    this.sleepZ.position.x = 0.22 + Math.sin(zCycle * Math.PI * 2) * 0.04;
-    const zScale = Math.sin(zCycle * Math.PI) * (boredCat ? 0.6 : 1);
-    this.sleepZ.scale.setScalar(Math.max(0.01, zScale));
+    const catTarget = this.catMode === 'rug' ? CAT_RUG_POS : CAT_PUFF_POS;
+    const catDx = catTarget.x - this.catGroup.position.x;
+    const catDz = catTarget.z - this.catGroup.position.z;
+    const catDist = Math.hypot(catDx, catDz);
+    if (catDist > 0.03) {
+      const step = Math.min(catDist, 0.9 * dt);
+      this.catGroup.position.x += (catDx / catDist) * step;
+      this.catGroup.position.z += (catDz / catDist) * step;
+      this.catGroup.position.y += (catTarget.y - this.catGroup.position.y) * Math.min(1, dt * 6);
+      const catYaw = Math.atan2(-catDz, catDx);
+      this.catGroup.rotation.y += normalizeAngleDiff(catYaw, this.catGroup.rotation.y) * Math.min(1, dt * 8);
+      this.sleepZ.visible = false;
+      this.catBody.scale.set(1, 1 + Math.abs(Math.sin(elapsedSec * 9)) * 0.08, 1);
+    } else {
+      this.catGroup.position.set(catTarget.x, catTarget.y, catTarget.z);
+      if (this.catMode === 'rug') {
+        this.sleepZ.visible = false;
+        this.catGroup.position.y = catTarget.y + Math.abs(Math.sin(elapsedSec * 3.5)) * 0.04;
+        this.catTailPivot.rotation.y = Math.sin(elapsedSec * 4.5) * 0.35;
+      } else {
+        this.sleepZ.visible = true;
+        const breath = 1 + Math.sin(elapsedSec * (boredCat ? 1.3 : 2.1)) * (boredCat ? 0.025 : 0.045);
+        this.catBody.scale.set(1, breath, 1);
+        this.catTailPivot.rotation.y = boredCat ? 0 : Math.sin(elapsedSec * 1.4) * 0.16;
+        const zCycle = (elapsedSec * (boredCat ? 0.35 : 0.65)) % 1;
+        this.sleepZ.position.y = 0.4 + zCycle * 0.36;
+        this.sleepZ.position.x = 0.22 + Math.sin(zCycle * Math.PI * 2) * 0.04;
+        const zScale = Math.sin(zCycle * Math.PI) * (boredCat ? 0.6 : 1);
+        this.sleepZ.scale.setScalar(Math.max(0.01, zScale));
+      }
+    }
+    this.catEarL.rotation.z = !boredCat && Math.sin(elapsedSec * 5.0) > 0.94 ? 0.18 : 0;
+
+    // Unlockable Dog companion strolls gently between rest & play spots
+    if (this.dogGroup && this.dogGroup.visible) {
+      const boredDog = this.dogState.mood === 'bored';
+      if (!boredDog) {
+        this.dogSwitchTimer -= dt;
+        if (this.dogSwitchTimer <= 0) {
+          this.dogMode = this.dogMode === 'rest' ? 'play' : 'rest';
+          this.dogSwitchTimer = 22 + Math.random() * 14;
+        }
+      } else {
+        this.dogMode = 'rest';
+      }
+      const dogTarget = this.dogMode === 'play' ? DOG_PLAY_POS : DOG_REST_POS;
+      const dDx = dogTarget.x - this.dogGroup.position.x;
+      const dDz = dogTarget.z - this.dogGroup.position.z;
+      const dDist = Math.hypot(dDx, dDz);
+      if (dDist > 0.03) {
+        const dStep = Math.min(dDist, 0.95 * dt);
+        this.dogGroup.position.x += (dDx / dDist) * dStep;
+        this.dogGroup.position.z += (dDz / dDist) * dStep;
+        const dogYaw = Math.atan2(-dDz, dDx);
+        this.dogGroup.rotation.y += normalizeAngleDiff(dogYaw, this.dogGroup.rotation.y) * Math.min(1, dt * 8);
+        this.dogBody.position.y = 0.18 + Math.abs(Math.sin(elapsedSec * 10)) * 0.03;
+      } else {
+        this.dogBody.position.y = 0.18;
+      }
+      this.dogTailPivot.rotation.z = boredDog ? 0 : Math.sin(elapsedSec * (this.dogMode === 'play' ? 7 : 3)) * 0.28;
+      this.dogHead.rotation.z = boredDog ? -0.1 : Math.sin(elapsedSec * 1.6) * 0.06;
+    }
+
+    // Avatar autonomous idle routine when not focusing
+    if (!this.isFocusing && this.avatarPose !== 'walking') {
+      this.idleSwitchTimer -= dt;
+      if (this.idleSwitchTimer <= 0) {
+        const choices = IDLE_STATION_KEYS.filter((k) => k !== this.avatarPose);
+        const nextPose = choices[Math.floor(Math.random() * choices.length)] || 'sofa';
+        this.idleSwitchTimer = 22 + Math.random() * 14;
+        this.startWalkTo(nextPose);
+      }
+    }
 
     if (this.avatarPose === 'walking' && this.walkQueue.length > 0) {
       const target = this.walkQueue[0];
@@ -1332,15 +1647,33 @@ export class RoomScene3D {
       }
       this.avatarHead.rotation.set(0, 0, 0);
     } else {
-      const seat = this.avatarPose === 'desk' ? DESK_SEAT : SOFA_SEAT;
-      this.avatarGroup.rotation.y += normalizeAngleDiff(seat.rotY, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
+      const station = AVATAR_STATIONS[this.avatarPose] || AVATAR_STATIONS.sofa;
+      this.avatarGroup.rotation.y += normalizeAngleDiff(station.rotY, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
       if (this.avatarPose === 'desk') {
         this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
         this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
-      } else {
+      } else if (this.avatarPose === 'sofa') {
         this.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
         this.armR.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+      } else if (this.avatarPose === 'plant') {
+        this.armL.rotation.x = 0.05;
+        this.armR.rotation.x = 0.28 + Math.sin(elapsedSec * 2.4) * 0.1;
+        this.wateringCan.rotation.x = Math.sin(elapsedSec * 2.4) * 0.22;
+      } else if (this.avatarPose === 'stretch') {
+        const stretchLift = 2.4 + Math.sin(elapsedSec * 1.6) * 0.25;
+        this.armL.rotation.x = stretchLift;
+        this.armR.rotation.x = stretchLift;
+      } else if (this.avatarPose === 'bed') {
+        this.armL.rotation.x = -0.15;
+        this.armR.rotation.x = -0.15;
+        this.legLPivot.rotation.x = Math.sin(elapsedSec * 2.2) * 0.12;
+        this.legRPivot.rotation.x = -Math.sin(elapsedSec * 2.2) * 0.12;
+      } else {
+        // Window gazing
+        this.armL.rotation.x = 0.08;
+        this.armR.rotation.x = 0.08;
       }
+
       if (this.audioPlaying) {
         this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
         this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;
@@ -1390,6 +1723,7 @@ export class RoomScene3D {
     // 2. Normal pass (hide shadowFloor & glowing/translucent VFX so they never get dark outlines)
     const prevSunbeam = this.sunbeamGroup.visible;
     const prevRain = this.rainGroup.visible;
+    const prevSleepZ = this.sleepZ.visible;
     this.shadowFloor.visible = false;
     this.fairyGroup.visible = false;
     this.steamGroup.visible = false;
@@ -1407,7 +1741,7 @@ export class RoomScene3D {
     this.shadowFloor.visible = true;
     this.fairyGroup.visible = true;
     this.steamGroup.visible = true;
-    this.sleepZ.visible = true;
+    this.sleepZ.visible = prevSleepZ;
     this.sunbeamGroup.visible = prevSunbeam;
     this.rainGroup.visible = prevRain;
 

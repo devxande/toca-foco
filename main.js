@@ -17,6 +17,9 @@ const {
   saveStateAtomic,
   deepMergeDefaults,
   recordFocusSession,
+  getShopCatalog,
+  buyShopItem,
+  equipShopItem,
 } = require('./src/storage');
 
 const MODES = {
@@ -522,8 +525,23 @@ app.whenReady().then(() => {
       coinsEarned: result.coinsEarned,
       xpGain: result.xpGain,
       leveledUp: result.leveledUp,
+      dogUnlocked: result.dogUnlocked,
       state: appState,
     };
+  });
+
+  ipcMain.handle('shop:catalog', () => getShopCatalog());
+
+  ipcMain.handle('shop:buy', (_event, itemId) => {
+    const res = buyShopItem(appState, itemId);
+    if (res.ok) persistState();
+    return res;
+  });
+
+  ipcMain.handle('shop:equip', (_event, itemId) => {
+    const res = equipShopItem(appState, itemId);
+    if (res.ok) persistState();
+    return res;
   });
 
   ipcMain.on('app:notify', (_event, { title, body }) => {
