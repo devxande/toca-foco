@@ -55,6 +55,42 @@
       "source": "https://github.com/btahir/open-lofi (v1.0.0)",
       "sizeBytes": 3018414,
       "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "chapter-by-lamplight",
+      "title": "Chapter By Lamplight",
+      "genre": "Focus",
+      "file": "assets/audio/tracks/chapter-by-lamplight.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 3141462,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "coffee-ring-notebook",
+      "title": "Coffee Ring Notebook",
+      "genre": "Study · Cozy",
+      "file": "assets/audio/tracks/coffee-ring-notebook.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2698566,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "rain-on-the-boulevard",
+      "title": "Rain on the Boulevard",
+      "genre": "Jazz Lounge",
+      "file": "assets/audio/tracks/rain-on-the-boulevard.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 1872918,
+      "license": "CC0 1.0 Universal"
+    },
+    {
+      "id": "warm-constellations",
+      "title": "Warm Constellations",
+      "genre": "Ambient Drift",
+      "file": "assets/audio/tracks/warm-constellations.mp3",
+      "source": "https://github.com/btahir/open-lofi (v1.0.0)",
+      "sizeBytes": 2485302,
+      "license": "CC0 1.0 Universal"
     }
   ],
   "ambient": {}

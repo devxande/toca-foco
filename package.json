@@ -23,7 +23,12 @@
       "style.css",
       "src/**/*",
       "assets/**/*",
+      "node_modules/three/build/**/*",
       "!node_modules/.cache/**/*"
+    ],
+    "asarUnpack": [
+      "assets/icon.png",
+      "assets/icon.ico"
     ],
     "win": {
       "icon": "assets/icon.ico",
@@ -39,7 +44,8 @@
     }
   },
   "devDependencies": {
-    "electron": "^45.6.1"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "three": "^0.187.0"
