@@ -1,4 +1,4 @@
-# Rumm Foco — Relatório de Projeto para Validação
+# Toca Foco — Relatório de Projeto para Validação
 
 > **Instrução para o revisor (Gemini):**
 > Você é um revisor sênior de produto e engenharia. Analise o projeto abaixo e responda:
@@ -13,7 +13,7 @@
 
 ## 1. Visão geral
 
-**Rumm Foco** é um app desktop para Windows que combina um **quarto aconchegante em pixel art animado**, **música lo-fi** e **ferramentas de foco** (Pomodoro, estatísticas). O diferencial é um quarto **vivo**: reage ao horário, ao clima real e às estações, e evolui conforme o usuário se concentra (pets crescem, decoração é conquistada).
+**Toca Foco** é um app desktop para Windows que combina um **quarto aconchegante em pixel art animado**, **música lo-fi** e **ferramentas de foco** (Pomodoro, estatísticas). O diferencial é um quarto **vivo**: reage ao horário, ao clima real e às estações, e evolui conforme o usuário se concentra (pets crescem, decoração é conquistada).
 
 - **Gênero de referência:** apps "cozy lo-fi room" (ambiente + música + produtividade). O projeto deve ter identidade própria — sem copiar nome, arte, música ou visual de produtos existentes.
 - **Objetivo:** uso pessoal inicialmente, mas com qualidade de produto (possível distribuição futura).
