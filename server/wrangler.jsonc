@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "toca-foco-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-05",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "toca-foco-db",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STUDY_ROOM",
+        "class_name": "StudyRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["StudyRoomDO"]
+    }
+  ]
+  // IMPORTANT: Set JWT_SECRET via `wrangler secret put JWT_SECRET` for remote deploys,
+  // or create a git-ignored `server/.dev.vars` (`JWT_SECRET=...`) for local `wrangler dev`.
+}

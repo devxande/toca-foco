@@ -1,5 +1,7 @@
 node_modules/
 dist/
+server/.wrangler/
+server/.dev.vars
 .claude/
 *.log
 *.tmp
