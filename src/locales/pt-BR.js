@@ -1,5 +1,5 @@
 export const PT_BR = {
-  appName: 'Rumm Foco',
+  appName: 'Toca Foco',
   moodAuto: 'Auto',
   moodMorning: 'Manhã',
   moodSunset: 'Tarde',

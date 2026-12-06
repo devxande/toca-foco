@@ -1,5 +1,5 @@
 /**
- * Handcrafted pixel-map sprites for Rumm Foco Phase 0.
+ * Handcrafted pixel-map sprites for Toca Foco Phase 0.
  * All coordinates are integer-aligned; sprites use palette tokens for dynamic lighting.
  */
 

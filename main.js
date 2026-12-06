@@ -316,7 +316,7 @@ function rebuildTrayMenu() {
   const visible = win ? win.isVisible() && !win.isMinimized() : false;
   const menu = Menu.buildFromTemplate([
     {
-      label: visible ? 'Ocultar Rumm Foco' : 'Mostrar Rumm Foco',
+      label: visible ? 'Ocultar Toca Foco' : 'Mostrar Toca Foco',
       click: () => toggleWindow(),
     },
     {
@@ -531,9 +531,26 @@ async function runCapturePreview(captureDir) {
 
 app.whenReady().then(async () => {
   const captureDir = getCapturePreviewDir();
-  app.setAppUserModelId('com.rummfoco.app');
+  app.setAppUserModelId('com.tocafoco.app');
 
-  savePath = path.join(app.getPath('userData'), 'rumm-foco-save.json');
+  savePath = path.join(app.getPath('userData'), 'toca-foco-save.json');
+  if (!fs.existsSync(savePath)) {
+    const legacyCandidates = [
+      path.join(app.getPath('userData'), 'rumm-foco-save.json'),
+      path.join(app.getPath('appData'), 'rumm-foco', 'rumm-foco-save.json'),
+    ];
+    for (const oldPath of legacyCandidates) {
+      if (fs.existsSync(oldPath)) {
+        try {
+          fs.mkdirSync(path.dirname(savePath), { recursive: true });
+          fs.copyFileSync(oldPath, savePath);
+          break;
+        } catch {
+          // Ignore migration copy error and let loadState initialize defaults
+        }
+      }
+    }
+  }
   appState = loadState(savePath);
 
   const srv = await startLocalStaticServer(__dirname);
@@ -746,7 +763,7 @@ app.whenReady().then(async () => {
         height: 680,
         parent: win && !win.isDestroyed() ? win : undefined,
         autoHideMenuBar: true,
-        title: 'Spotify — Rumm Foco',
+        title: 'Spotify — Toca Foco',
         backgroundColor: '#121212',
         ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
         webPreferences: {
@@ -806,17 +823,17 @@ app.whenReady().then(async () => {
     if (!win || win.isDestroyed()) return { ok: false };
     const v = Math.max(0, Math.min(1, Number(volume) || 0));
     const script = `(() => {
-      window.__rummVol = ${v};
+      window.__tocaVol = ${v};
       const applyVol = (el) => {
         if (!el) return;
         try {
-          el.volume = window.__rummVol;
-          el.muted = window.__rummVol <= 0.001;
+          el.volume = window.__tocaVol;
+          el.muted = window.__tocaVol <= 0.001;
         } catch {}
       };
       document.querySelectorAll('audio, video').forEach(applyVol);
-      if (!window.__rummVolHooked) {
-        window.__rummVolHooked = true;
+      if (!window.__tocaVolHooked) {
+        window.__tocaVolHooked = true;
         document.addEventListener('play', (ev) => applyVol(ev.target), true);
       }
     })();`;
@@ -838,7 +855,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('state:export', async () => {
     const today = new Date().toISOString().slice(0, 10);
     const { canceled, filePath } = await dialog.showSaveDialog(win || undefined, {
-      defaultPath: `rumm-foco-backup-${today}.json`,
+      defaultPath: `toca-foco-backup-${today}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (canceled || !filePath) {
@@ -879,7 +896,7 @@ app.whenReady().then(async () => {
     if (!Notification.isSupported()) return;
     try {
       const n = new Notification({
-        title: String(title || 'Rumm Foco'),
+        title: String(title || 'Toca Foco'),
         body: String(body || ''),
         silent: true,
       });
@@ -900,7 +917,7 @@ app.whenReady().then(async () => {
 
   if (!captureDir) {
     tray = new Tray(createCatTrayIcon());
-    tray.setToolTip('Rumm Foco');
+    tray.setToolTip('Toca Foco');
     tray.on('click', () => toggleWindow());
     rebuildTrayMenu();
     registerGlobalShortcuts();

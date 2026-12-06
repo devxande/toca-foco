@@ -1,5 +1,5 @@
 /**
- * Hybrid Web Audio API lo-fi music & 5-channel ambient mixer for Rumm Foco.
+ * Hybrid Web Audio API lo-fi music & 5-channel ambient mixer for Toca Foco.
  * Supports real CC0 MP3/OGG tracks loaded from assets/audio/manifest.json with
  * dual-deck 1.5s crossfade, built-in procedural fallback tracks, 5 seamless ambient
  * channels, 4 presets, completion chime, and MediaSession integration.
@@ -605,7 +605,7 @@ export class CozyAudioEngine {
     const track = this.getCurrentTrack();
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
-      artist: 'Rumm Foco',
+      artist: 'Toca Foco',
       album: 'Cozy Lo-Fi Study Room',
     });
     navigator.mediaSession.playbackState = this.playing ? 'playing' : 'paused';

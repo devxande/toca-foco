@@ -1,19 +1,19 @@
 # Distribuição, Auto-Updater e Assinatura Digital (Windows)
 
-O **Rumm Foco** já vem configurado com `electron-builder` + `electron-updater` via **GitHub Releases**.
+O **Toca Foco** já vem configurado com `electron-builder` + `electron-updater` via **GitHub Releases**.
 
 ---
 
 ## 1. Configurar o Auto-Updater (GitHub Releases)
 
-1. Crie um repositório no GitHub (ex.: `seu-usuario/rumm-foco`).
+1. Crie um repositório no GitHub (ex.: `seu-usuario/toca-foco`).
 2. Abra o arquivo `package.json` e substitua:
    ```json
    "publish": [
      {
        "provider": "github",
        "owner": "SEU_USUARIO_GITHUB",
-       "repo": "rumm-foco"
+       "repo": "toca-foco"
      }
    ]
    ```

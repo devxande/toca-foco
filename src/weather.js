@@ -21,7 +21,7 @@ const CLOUDY_CODES = new Set([
 ]);
 
 /**
- * Map a WMO weather interpretation code to Rumm Foco's 4 atmosphere conditions.
+ * Map a WMO weather interpretation code to Toca Foco's 4 atmosphere conditions.
  * @param {number} wmoCode
  * @returns {'clear'|'cloudy'|'rain'|'snow'}
  */

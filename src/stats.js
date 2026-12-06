@@ -1,5 +1,5 @@
 /**
- * Pure statistics & 84-day focus heatmap helper for Rumm Foco Phase 2A.
+ * Pure statistics & 84-day focus heatmap helper for Toca Foco Phase 2A.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;

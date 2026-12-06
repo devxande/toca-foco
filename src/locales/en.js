@@ -1,5 +1,5 @@
 export const EN = {
-  appName: 'Rumm Focus',
+  appName: 'Toca Foco',
   moodAuto: 'Auto',
   moodMorning: 'Morning',
   moodSunset: 'Sunset',
