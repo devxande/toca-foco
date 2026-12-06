@@ -1107,3 +1107,181 @@ body.high-contrast *:focus-visible {
   outline: 2px solid #ffd400 !important;
   outline-offset: 2px;
 }
+
+/* Phase 4B: Social Drawer, Friends, 3D Visit Banner, Shared Pomodoro & Chat */
+.visit-banner {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(20, 17, 32, 0.9);
+  border: 1px solid rgba(245, 185, 113, 0.55);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffe3ba;
+  z-index: 15;
+}
+
+.visit-banner .seg-btn {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 9.5px;
+}
+
+.social-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 224, 178, 0.14);
+}
+
+.social-profile-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: #fff2df;
+}
+
+.social-profile-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-code-chip {
+  cursor: pointer;
+  border: 1px solid rgba(245, 185, 113, 0.35);
+}
+
+.social-code-chip:hover {
+  background: rgba(245, 185, 113, 0.24);
+}
+
+.social-mini-btn {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  font-size: 9.5px;
+}
+
+.social-error {
+  color: #ff9c9c;
+}
+
+.social-friends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.social-friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 224, 178, 0.1);
+}
+
+.social-friend-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.social-friend-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #f6efe9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-friend-code {
+  font-size: 9px;
+  color: #bbaea4;
+}
+
+.social-friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.social-friend-actions .seg-btn {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 9.5px;
+}
+
+.social-room-pomo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(245, 185, 113, 0.1);
+  border: 1px solid rgba(245, 185, 113, 0.3);
+}
+
+.social-room-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.social-chat-log {
+  height: 112px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 224, 178, 0.12);
+}
+
+.social-chat-msg {
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: #f6efe9;
+  word-break: break-word;
+}
+
+.social-chat-msg strong {
+  color: #ffdca8;
+}
+
+.social-chat-msg.is-system {
+  color: #9fe0bd;
+  font-style: italic;
+}
+
+body.high-contrast .visit-banner,
+body.high-contrast .social-profile-bar,
+body.high-contrast .social-friend-row,
+body.high-contrast .social-room-pomo,
+body.high-contrast .social-chat-log {
+  background: #000000 !important;
+  border: 1.5px solid #ffffff !important;
+  color: #ffffff !important;
+}

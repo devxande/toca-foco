@@ -669,6 +669,20 @@ app.whenReady().then(async () => {
     return appState;
   });
 
+  ipcMain.handle('social:update', (_event, partial) => {
+    if (!partial || typeof partial !== 'object') return appState;
+    const nextSocial = {
+      ...(appState.social || {}),
+      ...partial,
+    };
+    appState = deepMergeDefaults({
+      ...appState,
+      social: nextSocial,
+    });
+    persistState();
+    return appState;
+  });
+
   ipcMain.handle('session:record', (_event, payload) => {
     const result = recordFocusSession(appState, payload);
     if (result.credited) {

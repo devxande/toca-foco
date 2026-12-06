@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('platform', {
   loadState: () => ipcRenderer.invoke('state:load'),
   updateSettings: (partialSettings) => ipcRenderer.invoke('settings:update', partialSettings),
   setCurrentTask: (task) => ipcRenderer.invoke('task:set', task),
+  updateSocial: (partial) => ipcRenderer.invoke('social:update', partial),
   recordSession: (payload) => ipcRenderer.invoke('session:record', payload),
   getShopCatalog: () => ipcRenderer.invoke('shop:catalog'),
   buyItem: (itemId) => ipcRenderer.invoke('shop:buy', itemId),

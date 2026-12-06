@@ -19,6 +19,12 @@
     <!-- Brief cozy toast notification -->
     <div id="toast" class="hidden" role="status" aria-live="polite"></div>
 
+    <!-- Banner when visiting a friend's 3D room -->
+    <div id="visit-banner" class="visit-banner hidden" role="status">
+      <span id="visit-banner-text">Visitando a toca</span>
+      <button id="btn-return-home" class="seg-btn" data-i18n="socialReturnHomeBtn">Voltar para minha toca</button>
+    </div>
+
     <!-- Drawer backdrop -->
     <div id="drawer-backdrop" class="hidden"></div>
 
@@ -357,6 +363,95 @@
       </div>
     </section>
 
+    <!-- Social Drawer (Accounts, Friends, 3D Visits, Shared Study Rooms & Chat) -->
+    <section id="drawer-social" class="drawer drawer-wide hidden" aria-label="Social">
+      <header class="drawer-header">
+        <span data-i18n="socialTitle">Social & Salas</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+      <div class="drawer-body">
+        <div id="social-auth-view" class="drawer-section">
+          <div class="seg-group">
+            <button class="seg-btn active" data-social-auth-tab="login" data-i18n="socialTabLogin">Entrar</button>
+            <button class="seg-btn" data-social-auth-tab="register" data-i18n="socialTabRegister">Criar conta</button>
+          </div>
+          <label id="social-nick-field" class="num-field hidden">
+            <span data-i18n="socialNicknameLabel">Apelido</span>
+            <input id="input-social-nickname" type="text" maxlength="24" placeholder="Seu apelido" />
+          </label>
+          <label class="num-field">
+            <span data-i18n="socialEmailLabel">E-mail</span>
+            <input id="input-social-email" type="email" maxlength="120" placeholder="voce@email.com" />
+          </label>
+          <label class="num-field">
+            <span data-i18n="socialPasswordLabel">Senha</span>
+            <input id="input-social-password" type="password" maxlength="128" placeholder="••••••" />
+          </label>
+          <button id="btn-social-submit" class="seg-btn active" data-i18n="socialLoginBtn">Entrar na conta</button>
+          <div id="social-auth-error" class="weather-status social-error hidden"></div>
+        </div>
+
+        <div id="social-main-view" class="drawer-section hidden">
+          <div class="social-profile-bar">
+            <div class="social-profile-info">
+              <strong id="social-user-name">Usuário</strong>
+              <button id="btn-copy-friend-code" class="stat-chip social-code-chip" title="Copiar código">TOCA-0000</button>
+            </div>
+            <button id="btn-social-logout" class="seg-btn social-mini-btn" data-i18n="socialLogoutBtn">Sair</button>
+          </div>
+
+          <div class="seg-group">
+            <button class="seg-btn active" data-social-tab="friends" data-i18n="socialTabFriends">Amigos & Visitas</button>
+            <button class="seg-btn" data-social-tab="room" data-i18n="socialTabRoom">Sala de Estudo</button>
+          </div>
+
+          <div id="social-friends-panel" class="weather-subbox">
+            <div class="weather-city-row">
+              <input id="input-friend-code" type="text" maxlength="16" placeholder="Código do amigo (ex: TOCA-ABCD)" data-i18n-placeholder="socialAddFriendPlaceholder" />
+              <button id="btn-add-friend" class="seg-btn" data-i18n="socialAddFriendBtn">Adicionar</button>
+            </div>
+            <button id="btn-sync-room" class="seg-btn" data-i18n="socialSyncRoomBtn">↻ Publicar meu quarto</button>
+            <div id="social-friends-list" class="social-friends-list"></div>
+          </div>
+
+          <div id="social-room-panel" class="weather-subbox hidden">
+            <div id="social-room-lobby" class="weather-subbox">
+              <button id="btn-create-room" class="seg-btn active" data-i18n="socialCreateRoomBtn">+ Criar Sala</button>
+              <div class="weather-city-row">
+                <input id="input-room-code" type="text" maxlength="16" placeholder="Código SALA-XXXX" data-i18n-placeholder="socialJoinRoomPlaceholder" />
+                <button id="btn-join-room" class="seg-btn" data-i18n="socialJoinRoomBtn">Entrar</button>
+              </div>
+            </div>
+
+            <div id="social-room-active" class="weather-subbox hidden">
+              <div class="social-profile-bar">
+                <button id="btn-copy-room-code" class="stat-chip social-code-chip">SALA-0000</button>
+                <span id="social-room-members" class="weather-status">Online: 1</span>
+                <button id="btn-leave-room" class="seg-btn social-mini-btn" data-i18n="socialLeaveRoomBtn">Sair da sala</button>
+              </div>
+
+              <div class="social-room-pomo">
+                <span id="room-pomo-phase" class="phase-badge">Foco</span>
+                <span id="room-pomo-clock" class="timer-text">25:00</span>
+                <div class="social-room-btns">
+                  <button id="btn-room-start" class="icon-btn" title="Iniciar">▶</button>
+                  <button id="btn-room-pause" class="icon-btn" title="Pausar">⏸</button>
+                  <button id="btn-room-reset" class="icon-btn" title="Reiniciar">↺</button>
+                  <button id="btn-room-skip" class="icon-btn" title="Pular">⏭</button>
+                </div>
+              </div>
+
+              <div id="social-chat-log" class="social-chat-log"></div>
+              <div class="weather-city-row">
+                <input id="input-social-chat" type="text" maxlength="240" placeholder="Enviar mensagem na sala..." data-i18n-placeholder="socialChatPlaceholder" />
+                <button id="btn-social-chat-send" class="seg-btn" data-i18n="socialChatSendBtn">Enviar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Auto-hide HUD overlay -->
     <div id="hud">
       <header class="hud-top">
@@ -389,6 +484,7 @@
             <button class="pill" data-mode="3x">3×</button>
             <button class="pill" data-mode="mini" data-i18n="modeMini">Mini</button>
           </div>
+          <button id="btn-social" class="icon-btn" data-i18n-title="socialBtnTitle" title="Social, Amigos & Salas">👥</button>
           <button id="btn-shop" class="icon-btn" data-i18n-title="shopBtnTitle" title="Loja de Decoração">🛍</button>
           <button id="btn-stats" class="icon-btn" data-i18n-title="statsBtnTitle" title="Estatísticas e Heatmap">📊</button>
           <button id="btn-mixer" class="icon-btn" data-i18n-title="mixerBtnTitle" title="Mixer de áudio e faixas">♫</button>

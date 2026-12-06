@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DOG_UNLOCK_MINUTES = 600; // 10 hours of accumulated focus
 
@@ -125,6 +125,11 @@ function createDefaultState() {
     },
     sessions: [],
     currentTask: '',
+    social: {
+      apiUrl: 'https://toca-foco-api.tocafoco.workers.dev',
+      token: '',
+      user: null,
+    },
   };
 }
 
@@ -251,6 +256,27 @@ function deepMergeDefaults(saved) {
 
   merged.sessions = Array.isArray(saved.sessions) ? saved.sessions.slice(-1000) : [];
   merged.currentTask = typeof saved.currentTask === 'string' ? saved.currentTask.slice(0, 120) : '';
+
+  const rawSocial = isPlainObject(saved.social) ? saved.social : {};
+  const rawApiUrl = typeof rawSocial.apiUrl === 'string' ? rawSocial.apiUrl.trim() : '';
+  const cleanApiUrl = /^https?:\/\//i.test(rawApiUrl)
+    ? rawApiUrl.replace(/\/+$/, '').slice(0, 200)
+    : 'https://toca-foco-api.tocafoco.workers.dev';
+  let cleanUser = null;
+  if (isPlainObject(rawSocial.user) && typeof rawSocial.user.id === 'string' && rawSocial.user.id) {
+    cleanUser = {
+      id: rawSocial.user.id.slice(0, 64),
+      email: typeof rawSocial.user.email === 'string' ? rawSocial.user.email.slice(0, 120) : '',
+      nickname: typeof rawSocial.user.nickname === 'string' ? rawSocial.user.nickname.slice(0, 24) : 'Visitante',
+      friendCode: typeof rawSocial.user.friendCode === 'string' ? rawSocial.user.friendCode.slice(0, 16) : '',
+    };
+  }
+  merged.social = {
+    apiUrl: cleanApiUrl,
+    token: typeof rawSocial.token === 'string' ? rawSocial.token.slice(0, 1024) : '',
+    user: cleanUser,
+  };
+
   return merged;
 }
 

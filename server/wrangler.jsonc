@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "toca-foco-api",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-05",
+  "compatibility_date": "2026-12-06",
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "toca-foco-db",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "9e859215-00a2-4e61-9757-0b951d2619fa",
       "migrations_dir": "migrations"
     }
   ],
