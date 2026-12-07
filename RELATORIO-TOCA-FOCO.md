@@ -51,14 +51,17 @@
 ## 4. Roadmap
 
 ### Concluído (`Sprints 1 e 2 + Web + CI/CD`)
-- [x] Pomodoro na bandeja (`main.js` + `powerMonitor`), bloqueio de `dev:action` / `Ctrl+Shift+D` em builds empacotados e botão **Copiar diagnóstico**.
+- [x] Pomodoro na bandeja (`main.js` + `powerMonitor`), bloqueio de `dev:action` e `Ctrl+Shift+D` em builds empacotados e botão **Copiar diagnóstico**.
 - [x] Sincronização determinística dos avatares na Sala de Estudo, remoção imediata ao desconectar e fim do teleporte do Host.
 - [x] Amizade em 2 passos, visitas restritas a amigos, tickets WS curtos, rate limiting no D1, `DELETE /api/me`, modo silencioso no foco e mensagens de sistema traduzidas.
 - [x] Recuperação de senha por e-mail (`/api/auth/forgot-password` + `/api/auth/reset-password` + UI), moderação no chat (`POST /api/reports` + bloqueio) e páginas públicas `/privacy` e `/terms`.
 - [x] Onboarding de 3 passos + opt-in *Iniciar com o Windows* + marco inicial de 1h (`+50` moedas).
 - [x] Landing Page publicada no Cloudflare Pages (`https://toca-foco.pages.dev`) + pipelines `.github/workflows/ci.yml` e `release.yml` + script `check:signing` + guia `docs/RELEASE-SIGNING.md`.
+- [x] Repositório `https://github.com/devxande/toca-foco.git` conectado, branch `master` enviada e tag `v0.1.0` disparada para o GitHub Releases.
 
-### Pendências externas (requerem ação sua com credenciais/pagamento)
-- [ ] **Criar o repositório `DevXande/toca-foco` no GitHub** e enviar os commits (`git push -u origin master && git tag v0.1.0 && git push origin v0.1.0`).
-- [ ] **Configurar secrets de assinatura Windows (SmartScreen)** no GitHub (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_ENDPOINT`, `AZURE_ACCOUNT_NAME`, `AZURE_CERT_PROFILE` ou `WIN_CSC_LINK` + `WIN_CSC_KEY_PASSWORD`) — e opcionalmente `RESEND_API_KEY` no Worker se quiser disparos de e-mail por Resend antes de conectar domínio próprio no Cloudflare Email.
-- [ ] **Conectar domínio próprio** (ex.: `tocafoco.com`) ao Cloudflare Pages / Worker / Email Service e endurecer regras WAF.
+### Pendências atuais
+- [ ] **Refinar o site / Landing Page (`site/`):** lapidar design, textos, assets reais (screenshots/GIFs 3D do app) e UX após revisão inicial.
+- [ ] **Validar build final no uso real:** testar Sala de Estudo com 2 clientes (caminhada síncrona, foco sem teleporte, saída imediata), onboarding de 3 passos, marco de 1h (`+50` moedas) e denúncia/bloqueio no chat.
+- [ ] **Assinatura digital Windows (remover alerta SmartScreen):** cadastrar os secrets do **Azure Trusted Signing** (ou certificado `.pfx`) no GitHub (`https://github.com/devxande/toca-foco/settings/secrets/actions`) para ativar `verifyUpdateCodeSignature=true` automaticamente no workflow de release.
+- [ ] **E-mail transacional em produção:** configurar `RESEND_API_KEY` via `wrangler secret put RESEND_API_KEY` ou conectar domínio próprio ao Cloudflare Email Sending para disparos reais de recuperação de senha.
+- [ ] **Conectar domínio próprio e endurecer produção:** registrar domínio (ex.: `tocafoco.com` / `.com.br`) na conta Cloudflare (`Tocafoco@gmail.com`), apontar `api.<dominio>` + atualizar `DEFAULT_SOCIAL_API_URL`, configurar backup do D1 e regras de WAF.
