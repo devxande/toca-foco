@@ -53,6 +53,7 @@ export class PomodoroTimer {
       cyclesBeforeLongBreak: this.config.cyclesBeforeLongBreak,
       running: this.running,
       remainingSec: Math.max(0, Math.ceil(this.remainingSec)),
+      targetEndMs: this.running ? this.targetEndMs : 0,
       focusElapsedSec: this.focusElapsedSec,
       isFocusing: this.running && this.phase === 'focus',
     };

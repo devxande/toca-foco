@@ -908,6 +908,7 @@ body.mode-1x .drawer {
 
 /* Mini-bar mode (256x48) */
 body.mode-mini #scene-canvas,
+body.mode-mini #scene-labels,
 body.mode-mini #hud,
 body.mode-mini #corner-timer,
 body.mode-mini #toast,
@@ -1280,8 +1281,315 @@ body.high-contrast .visit-banner,
 body.high-contrast .social-profile-bar,
 body.high-contrast .social-friend-row,
 body.high-contrast .social-room-pomo,
-body.high-contrast .social-chat-log {
+body.high-contrast .social-chat-log,
+body.high-contrast .social-member-chip,
+body.high-contrast .avatar-nametag {
   background: #000000 !important;
   border: 1.5px solid #ffffff !important;
   color: #ffffff !important;
+}
+
+/* Phase 4C: 3D Floating Nameplates & Social Presence Chips */
+.scene-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.avatar-nametag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(18, 15, 29, 0.84);
+  border: 1px solid rgba(255, 224, 178, 0.35);
+  color: #fff2df;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.avatar-nametag.is-host {
+  border-color: rgba(245, 185, 113, 0.85);
+  color: #ffe29e;
+  background: rgba(34, 24, 20, 0.9);
+}
+
+.avatar-nametag.is-self:not(.is-host) {
+  border-color: rgba(159, 224, 189, 0.75);
+  color: #bdf2d4;
+}
+
+body.mode-1x .avatar-nametag {
+  font-size: 8px;
+  padding: 1px 4px;
+}
+
+.social-online-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #756b64;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.social-online-dot.is-online {
+  background: #6ee09e;
+  box-shadow: 0 0 6px rgba(110, 224, 158, 0.7);
+}
+
+.social-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.social-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 224, 178, 0.16);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #f6efe9;
+}
+
+.social-member-chip.is-host {
+  background: rgba(245, 185, 113, 0.18);
+  border-color: rgba(245, 185, 113, 0.55);
+  color: #ffe3ba;
+}
+
+.social-member-chip.is-self:not(.is-host) {
+  border-color: rgba(159, 224, 189, 0.45);
+  color: #c8f5dc;
+}
+
+.social-requests-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: rgba(245, 185, 113, 0.08);
+  border: 1px solid rgba(245, 185, 113, 0.25);
+}
+
+.social-request-tag {
+  font-size: 8.5px;
+  color: #ffdca8;
+}
+
+.social-quiet-toggle {
+  padding: 2px 2px;
+  font-size: 9.5px;
+}
+
+.social-danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 224, 178, 0.1);
+}
+
+#social-delete-box input {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 224, 178, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f6efe9;
+  font-size: 10px;
+  outline: none;
+}
+
+body.high-contrast .social-requests-box,
+body.high-contrast .onboarding-card,
+body.high-contrast .social-report-bar {
+  background: #000000 !important;
+  border: 1.5px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
+.social-link-btn {
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  color: #ffdca8;
+  font-size: 9.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  align-self: flex-start;
+}
+
+.social-link-btn:hover {
+  color: #fff2df;
+}
+
+.social-legal-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+  color: #bbaea4;
+}
+
+.social-chat-msg {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.social-chat-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.social-chat-actions {
+  display: inline-flex;
+  gap: 3px;
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.social-chat-msg:hover .social-chat-actions {
+  opacity: 1;
+}
+
+.social-chat-act-btn {
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6efe9;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.social-chat-act-btn:hover {
+  background: rgba(245, 185, 113, 0.3);
+}
+
+.social-report-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: rgba(224, 98, 98, 0.12);
+  border: 1px solid rgba(224, 98, 98, 0.38);
+}
+
+.social-select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 224, 178, 0.22);
+  background: #231d33;
+  color: #f6efe9;
+  font-size: 9.5px;
+  outline: none;
+}
+
+.onboarding-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(12, 10, 20, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.onboarding-card {
+  width: min(340px, 100%);
+  background: rgba(25, 21, 38, 0.96);
+  border: 1px solid rgba(245, 185, 113, 0.45);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.onboarding-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.onboard-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 224, 178, 0.22);
+}
+
+.onboard-dot.active {
+  width: 18px;
+  background: #ffb85c;
+}
+
+.onboard-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onboard-step h2 {
+  margin: 0;
+  font-size: 13.5px;
+  color: #ffe3ba;
+}
+
+.onboard-desc {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #e6dad0;
+}
+
+.onboard-milestone-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 7px;
+  background: rgba(245, 185, 113, 0.1);
+  border: 1px solid rgba(245, 185, 113, 0.28);
+}
+
+.onboard-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.onboard-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ffb85c, #ffe29e);
+  transition: width 0.25s ease;
 }

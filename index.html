@@ -9,6 +9,7 @@
 <body class="mode-2x">
   <div id="app">
     <canvas id="scene-canvas" width="320" height="180"></canvas>
+    <div id="scene-labels" class="scene-labels" aria-hidden="true"></div>
 
     <!-- Passive corner badge when Pomodoro runs and HUD is hidden -->
     <div id="corner-timer" class="hidden" aria-live="polite">
@@ -310,6 +311,8 @@
           <span class="shortcuts-text" data-i18n="shortcutsText">Ctrl+Alt+P (Focar/Pausar) · Ctrl+Alt+R (Mostrar/Ocultar)</span>
         </div>
 
+        <button id="btn-copy-diag" class="seg-btn" data-i18n="copyDiagBtn">📋 Copiar diagnóstico</button>
+        <button id="btn-replay-onboarding" class="seg-btn" data-i18n="replayOnboardingBtn">👋 Rever boas-vindas</button>
         <button id="btn-open-dev" class="seg-btn" data-i18n="devOpenBtn">🧪 Painel de Teste (Ctrl+Shift+D)</button>
       </div>
     </section>
@@ -388,7 +391,36 @@
             <input id="input-social-password" type="password" maxlength="128" placeholder="••••••" />
           </label>
           <button id="btn-social-submit" class="seg-btn active" data-i18n="socialLoginBtn">Entrar na conta</button>
+          <button id="btn-social-forgot" class="social-link-btn" data-i18n="socialForgotBtn">Esqueci minha senha</button>
           <div id="social-auth-error" class="weather-status social-error hidden"></div>
+          <div id="social-privacy-note" class="dev-note" data-i18n="socialPrivacyNote">Privacidade (LGPD): guardamos apenas seu e-mail, apelido e dados do quarto para login e recursos sociais. Para solicitar exclusão da conta, escreva para tocafoco@gmail.com.</div>
+          <div class="social-legal-links">
+            <button id="link-privacy" class="social-link-btn" data-i18n="socialPrivacyLink">Política de Privacidade</button>
+            <span>·</span>
+            <button id="link-terms" class="social-link-btn" data-i18n="socialTermsLink">Termos de Uso</button>
+          </div>
+        </div>
+
+        <div id="social-reset-view" class="drawer-section hidden">
+          <div class="section-label" data-i18n="socialResetTitle">Recuperar senha</div>
+          <label class="num-field">
+            <span data-i18n="socialEmailLabel">E-mail</span>
+            <input id="input-reset-email" type="email" maxlength="120" placeholder="voce@email.com" />
+          </label>
+          <button id="btn-reset-send-code" class="seg-btn" data-i18n="socialResetSendBtn">Enviar código por e-mail</button>
+          <label class="num-field">
+            <span data-i18n="socialResetCodeLabel">Código (6 dígitos)</span>
+            <input id="input-reset-code" type="text" maxlength="6" placeholder="000000" />
+          </label>
+          <label class="num-field">
+            <span data-i18n="socialResetNewPassLabel">Nova senha (mín. 8)</span>
+            <input id="input-reset-password" type="password" maxlength="128" placeholder="••••••••" />
+          </label>
+          <div class="seg-group">
+            <button id="btn-reset-confirm" class="seg-btn active" data-i18n="socialResetConfirmBtn">Redefinir senha</button>
+            <button id="btn-reset-back" class="seg-btn" data-i18n="socialResetBackBtn">Voltar</button>
+          </div>
+          <div id="social-reset-status" class="weather-status hidden"></div>
         </div>
 
         <div id="social-main-view" class="drawer-section hidden">
@@ -411,14 +443,16 @@
               <button id="btn-add-friend" class="seg-btn" data-i18n="socialAddFriendBtn">Adicionar</button>
             </div>
             <button id="btn-sync-room" class="seg-btn" data-i18n="socialSyncRoomBtn">↻ Publicar meu quarto</button>
+            <div id="social-requests-box" class="social-requests-box hidden"></div>
             <div id="social-friends-list" class="social-friends-list"></div>
+            <div id="social-blocked-box" class="social-requests-box hidden"></div>
           </div>
 
           <div id="social-room-panel" class="weather-subbox hidden">
             <div id="social-room-lobby" class="weather-subbox">
               <button id="btn-create-room" class="seg-btn active" data-i18n="socialCreateRoomBtn">+ Criar Sala</button>
               <div class="weather-city-row">
-                <input id="input-room-code" type="text" maxlength="16" placeholder="Código SALA-XXXX" data-i18n-placeholder="socialJoinRoomPlaceholder" />
+                <input id="input-room-code" type="text" maxlength="20" placeholder="Código SALA-XXXXXXXX" data-i18n-placeholder="socialJoinRoomPlaceholder" />
                 <button id="btn-join-room" class="seg-btn" data-i18n="socialJoinRoomBtn">Entrar</button>
               </div>
             </div>
@@ -429,6 +463,8 @@
                 <span id="social-room-members" class="weather-status">Online: 1</span>
                 <button id="btn-leave-room" class="seg-btn social-mini-btn" data-i18n="socialLeaveRoomBtn">Sair da sala</button>
               </div>
+
+              <div id="social-room-member-chips" class="social-member-chips"></div>
 
               <div class="social-room-pomo">
                 <span id="room-pomo-phase" class="phase-badge">Foco</span>
@@ -441,16 +477,102 @@
                 </div>
               </div>
 
+              <label class="toggle-row social-quiet-toggle">
+                <span data-i18n="socialQuietFocusLabel">Ocultar chat durante o foco</span>
+                <input id="chk-room-quiet-focus" type="checkbox" />
+              </label>
+
               <div id="social-chat-log" class="social-chat-log"></div>
-              <div class="weather-city-row">
+              <div id="social-report-bar" class="social-report-bar hidden">
+                <span id="social-report-target" class="weather-status"></span>
+                <div class="weather-city-row">
+                  <select id="select-report-reason" class="social-select">
+                    <option value="spam" data-i18n="reportReasonSpam">Spam</option>
+                    <option value="harassment" data-i18n="reportReasonHarassment">Assédio</option>
+                    <option value="inappropriate" data-i18n="reportReasonInappropriate">Conteúdo impróprio</option>
+                    <option value="other" data-i18n="reportReasonOther">Outro</option>
+                  </select>
+                  <button id="btn-report-send" class="seg-btn danger" data-i18n="reportSendBtn">Denunciar</button>
+                  <button id="btn-report-cancel" class="seg-btn" data-i18n="socialDeleteCancelBtn">Cancelar</button>
+                </div>
+              </div>
+              <div id="social-chat-input-row" class="weather-city-row">
                 <input id="input-social-chat" type="text" maxlength="240" placeholder="Enviar mensagem na sala..." data-i18n-placeholder="socialChatPlaceholder" />
                 <button id="btn-social-chat-send" class="seg-btn" data-i18n="socialChatSendBtn">Enviar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="social-danger-zone">
+            <button id="btn-social-delete-toggle" class="seg-btn dev-btn danger" data-i18n="socialDeleteAccountBtn">Excluir minha conta</button>
+            <div id="social-delete-box" class="weather-subbox hidden">
+              <div class="weather-status" data-i18n="socialDeleteConfirmHint">Digite sua senha para apagar sua conta permanentemente:</div>
+              <input id="input-social-delete-pass" type="password" maxlength="128" placeholder="••••••" />
+              <div class="seg-group">
+                <button id="btn-social-delete-confirm" class="seg-btn dev-btn danger" data-i18n="socialDeleteConfirmBtn">Confirmar exclusão</button>
+                <button id="btn-social-delete-cancel" class="seg-btn" data-i18n="socialDeleteCancelBtn">Cancelar</button>
               </div>
             </div>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- 3-Step Onboarding Modal -->
+    <div id="onboarding-overlay" class="onboarding-overlay hidden" role="dialog" aria-modal="true" aria-label="Boas-vindas">
+      <div class="onboarding-card">
+        <div class="onboarding-head">
+          <div class="onboarding-dots">
+            <span class="onboard-dot active" data-onboard-dot="1"></span>
+            <span class="onboard-dot" data-onboard-dot="2"></span>
+            <span class="onboard-dot" data-onboard-dot="3"></span>
+          </div>
+          <button id="btn-onboard-skip" class="social-link-btn" data-i18n="onboardSkipBtn">Pular</button>
+        </div>
+
+        <div id="onboard-step-1" class="onboard-step">
+          <h2 data-i18n="onboardStep1Title">Bem-vindo ao Toca Foco!</h2>
+          <p class="onboard-desc" data-i18n="onboardStep1Desc">Seu cantinho 3D isométrico com lo-fi, pets evolutivos e salas de estudo com amigos.</p>
+          <div class="seg-group">
+            <button class="seg-btn active" data-lang="pt-BR">Português (BR)</button>
+            <button class="seg-btn" data-lang="en">English</button>
+          </div>
+          <button id="btn-onboard-next-1" class="seg-btn active" data-i18n="onboardNextBtn">Continuar →</button>
+        </div>
+
+        <div id="onboard-step-2" class="onboard-step hidden">
+          <h2 data-i18n="onboardStep2Title">Seu ritmo de foco</h2>
+          <p class="onboard-desc" data-i18n="onboardStep2Desc">Escolha um padrão inicial e se deseja abrir o Toca Foco junto com o Windows.</p>
+          <div class="seg-group">
+            <button class="seg-btn active" data-onboard-preset="25-5">25 / 5 min</button>
+            <button class="seg-btn" data-onboard-preset="50-10">50 / 10 min</button>
+          </div>
+          <label class="toggle-row">
+            <span data-i18n="autoStartLabel">Iniciar com o Windows</span>
+            <input id="chk-onboard-autostart" type="checkbox" checked />
+          </label>
+          <div class="seg-group">
+            <button id="btn-onboard-back-2" class="seg-btn" data-i18n="onboardBackBtn">← Voltar</button>
+            <button id="btn-onboard-next-2" class="seg-btn active" data-i18n="onboardNextBtn">Continuar →</button>
+          </div>
+        </div>
+
+        <div id="onboard-step-3" class="onboard-step hidden">
+          <h2 data-i18n="onboardStep3Title">Primeira meta: 1h de foco</h2>
+          <p class="onboard-desc" data-i18n="onboardStep3Desc">Ao completar 60 minutos totais de foco, você desbloqueia um bônus de +50 moedas para decorar seu quarto.</p>
+          <div class="onboard-milestone-box">
+            <div id="onboard-milestone-text" class="weather-status">0 / 60 min · +50 🪙</div>
+            <div class="onboard-progress-track">
+              <div id="onboard-milestone-bar" class="onboard-progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="seg-group">
+            <button id="btn-onboard-back-3" class="seg-btn" data-i18n="onboardBackBtn">← Voltar</button>
+            <button id="btn-onboard-finish" class="seg-btn active" data-i18n="onboardFinishBtn">Começar agora!</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Auto-hide HUD overlay -->
     <div id="hud">

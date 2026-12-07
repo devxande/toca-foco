@@ -12,11 +12,21 @@ import {
   apiLogin,
   apiGetMe,
   apiSyncRoom,
+  apiUpdatePresence,
   apiGetFriends,
+  apiGetFriendRequests,
+  apiAcceptFriendRequest,
+  apiDeleteFriendRequest,
   apiAddFriend,
   apiRemoveFriend,
   apiVisitFriend,
   apiCreateRoom,
+  apiGetRoom,
+  apiGetRoomTicket,
+  apiDeleteMe,
+  apiForgotPassword,
+  apiResetPassword,
+  apiReportChat,
 } from './src/social.js';
 import {
   toLocalDateStr,
@@ -45,6 +55,10 @@ const platform = window.platform || {
   equipItem: async () => ({ ok: false }),
   devAction: async () => ({ ok: false }),
   getAppInfo: async () => ({ isPackaged: false, version: '0.1.0' }),
+  openExternal: async (url) => {
+    if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener');
+    return { ok: true };
+  },
   exportSave: async () => ({ ok: false, canceled: true }),
   importSave: async () => ({ ok: false, canceled: true }),
   getSpotifyStatus: async () => ({ loggedIn: false }),
@@ -56,6 +70,8 @@ const platform = window.platform || {
   downloadUpdate: async () => ({ state: 'dev-mode', currentVersion: '0.1.0', progress: 0 }),
   installUpdate: async () => false,
   notify: () => {},
+  schedulePomoDue: () => {},
+  onPomoDue: () => () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
   onPinChange: () => () => {},
@@ -84,6 +100,7 @@ const toastEl = document.getElementById('toast');
 const visitBanner = document.getElementById('visit-banner');
 const visitBannerText = document.getElementById('visit-banner-text');
 const btnReturnHome = document.getElementById('btn-return-home');
+const sceneLabelsEl = document.getElementById('scene-labels');
 
 const coinCountEl = document.getElementById('coin-count');
 const phaseBadgeEl = document.getElementById('phase-badge');
@@ -127,7 +144,18 @@ const inputSocialNickname = document.getElementById('input-social-nickname');
 const inputSocialEmail = document.getElementById('input-social-email');
 const inputSocialPassword = document.getElementById('input-social-password');
 const btnSocialSubmit = document.getElementById('btn-social-submit');
+const btnSocialForgot = document.getElementById('btn-social-forgot');
 const socialAuthError = document.getElementById('social-auth-error');
+const linkPrivacy = document.getElementById('link-privacy');
+const linkTerms = document.getElementById('link-terms');
+const socialResetView = document.getElementById('social-reset-view');
+const inputResetEmail = document.getElementById('input-reset-email');
+const btnResetSendCode = document.getElementById('btn-reset-send-code');
+const inputResetCode = document.getElementById('input-reset-code');
+const inputResetPassword = document.getElementById('input-reset-password');
+const btnResetConfirm = document.getElementById('btn-reset-confirm');
+const btnResetBack = document.getElementById('btn-reset-back');
+const socialResetStatus = document.getElementById('social-reset-status');
 const socialUserNameEl = document.getElementById('social-user-name');
 const btnCopyFriendCode = document.getElementById('btn-copy-friend-code');
 const btnSocialLogout = document.getElementById('btn-social-logout');
@@ -137,7 +165,9 @@ const socialRoomPanel = document.getElementById('social-room-panel');
 const inputFriendCode = document.getElementById('input-friend-code');
 const btnAddFriend = document.getElementById('btn-add-friend');
 const btnSyncRoom = document.getElementById('btn-sync-room');
+const socialRequestsBoxEl = document.getElementById('social-requests-box');
 const socialFriendsListEl = document.getElementById('social-friends-list');
+const socialBlockedBoxEl = document.getElementById('social-blocked-box');
 const socialRoomLobby = document.getElementById('social-room-lobby');
 const socialRoomActive = document.getElementById('social-room-active');
 const btnCreateRoom = document.getElementById('btn-create-room');
@@ -145,6 +175,7 @@ const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinRoom = document.getElementById('btn-join-room');
 const btnCopyRoomCode = document.getElementById('btn-copy-room-code');
 const socialRoomMembersEl = document.getElementById('social-room-members');
+const socialRoomMemberChipsEl = document.getElementById('social-room-member-chips');
 const btnLeaveRoom = document.getElementById('btn-leave-room');
 const roomPomoPhaseEl = document.getElementById('room-pomo-phase');
 const roomPomoClockEl = document.getElementById('room-pomo-clock');
@@ -152,10 +183,37 @@ const btnRoomStart = document.getElementById('btn-room-start');
 const btnRoomPause = document.getElementById('btn-room-pause');
 const btnRoomReset = document.getElementById('btn-room-reset');
 const btnRoomSkip = document.getElementById('btn-room-skip');
+const chkRoomQuietFocus = document.getElementById('chk-room-quiet-focus');
 const socialChatLogEl = document.getElementById('social-chat-log');
+const socialReportBar = document.getElementById('social-report-bar');
+const socialReportTargetEl = document.getElementById('social-report-target');
+const selectReportReason = document.getElementById('select-report-reason');
+const btnReportSend = document.getElementById('btn-report-send');
+const btnReportCancel = document.getElementById('btn-report-cancel');
+const socialChatInputRow = document.getElementById('social-chat-input-row');
 const inputSocialChat = document.getElementById('input-social-chat');
 const btnSocialChatSend = document.getElementById('btn-social-chat-send');
+const btnSocialDeleteToggle = document.getElementById('btn-social-delete-toggle');
+const socialDeleteBox = document.getElementById('social-delete-box');
+const inputSocialDeletePass = document.getElementById('input-social-delete-pass');
+const btnSocialDeleteConfirm = document.getElementById('btn-social-delete-confirm');
+const btnSocialDeleteCancel = document.getElementById('btn-social-delete-cancel');
+const btnCopyDiag = document.getElementById('btn-copy-diag');
+const btnReplayOnboarding = document.getElementById('btn-replay-onboarding');
 const btnOpenDev = document.getElementById('btn-open-dev');
+const onboardingOverlay = document.getElementById('onboarding-overlay');
+const btnOnboardSkip = document.getElementById('btn-onboard-skip');
+const onboardSteps = [1, 2, 3].map((n) => document.getElementById(`onboard-step-${n}`));
+const onboardDots = Array.from(document.querySelectorAll('[data-onboard-dot]'));
+const btnOnboardNext1 = document.getElementById('btn-onboard-next-1');
+const btnOnboardBack2 = document.getElementById('btn-onboard-back-2');
+const btnOnboardNext2 = document.getElementById('btn-onboard-next-2');
+const btnOnboardBack3 = document.getElementById('btn-onboard-back-3');
+const btnOnboardFinish = document.getElementById('btn-onboard-finish');
+const onboardPresetButtons = Array.from(document.querySelectorAll('[data-onboard-preset]'));
+const chkOnboardAutostart = document.getElementById('chk-onboard-autostart');
+const onboardMilestoneTextEl = document.getElementById('onboard-milestone-text');
+const onboardMilestoneBarEl = document.getElementById('onboard-milestone-bar');
 const devBackupStatusEl = document.getElementById('dev-backup-status');
 const btnDevFastPomo = document.getElementById('btn-dev-fast-pomo');
 const btnDevIdleWalk = document.getElementById('btn-dev-idle-walk');
@@ -244,11 +302,21 @@ let socialAuthMode = 'login';
 let socialActiveTab = 'friends';
 let visitingProfile = null;
 let cachedFriends = [];
+let cachedRequests = { incoming: [], outgoing: [] };
 let roomPomoSnapshot = null;
 let roomClockOffsetMs = 0;
 let roomTickTimer = null;
 let roomMembers = [];
 let roomMessages = [];
+let roomHostMeta = null;
+let roomHostProfile = null;
+let presenceHeartbeatTimer = null;
+let lastSentFocusState = null;
+let pendingReportMsg = null;
+let resetViewOpen = false;
+let onboardingStep = 1;
+let visitRefreshTimer = null;
+const sceneLabelNodes = new Map();
 let isOrbiting = false;
 let isWindowVisible = true;
 let frameIndex = 0;
@@ -257,7 +325,28 @@ let rafId = null;
 let toastTimer = null;
 let weatherRefreshTimer = null;
 let devHasBackup = false;
+let isPackagedApp = false;
+let currentAppVersion = '0.1.0';
+const diagnosticErrors = [];
 const WEATHER_REFRESH_MS = 30 * 60 * 1000;
+
+function recordDiagnosticError(kind, detail) {
+  diagnosticErrors.push({
+    ts: new Date().toISOString(),
+    kind,
+    detail: String(detail || '').slice(0, 300),
+  });
+  if (diagnosticErrors.length > 20) {
+    diagnosticErrors.shift();
+  }
+}
+
+window.addEventListener('error', (ev) => {
+  recordDiagnosticError('error', ev?.message || ev?.error?.message || 'Unknown error');
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  recordDiagnosticError('unhandledrejection', ev?.reason?.message || ev?.reason || 'Unhandled rejection');
+});
 const startTimeMs = performance.now();
 
 const WEATHER_EMOJI = {
@@ -287,7 +376,7 @@ function applyWeatherVisualsAndUI(statusMessage = null) {
   const lat = w.city?.latitude ?? -23.5;
   const effectiveSeason = seasonMode === 'auto' ? resolveSeason(new Date(), lat) : seasonMode;
 
-  if (!visitingProfile) {
+  if (!isViewingOtherUserRoom()) {
     scene3d.setWeather(effectiveCond);
     scene3d.setSeason(effectiveSeason);
   }
@@ -445,7 +534,10 @@ function refreshStatsUI() {
   statCoinsEl.textContent = t('statsCoins', { coins });
 
   const today = toLocalDateStr(new Date());
-  const summary = computeStatsSummary(appState.sessions || [], today);
+  const summary = computeStatsSummary(appState.sessions || [], today, {
+    restDays: appState.settings?.restDays || [],
+    vacationRanges: appState.settings?.vacationRanges || [],
+  });
   statTodayEl.textContent = t('statsToday', { min: summary.todayMinutes });
 
   const cat = appState.companions.cat;
@@ -480,7 +572,7 @@ function refreshStatsUI() {
   renderHeatmap(today);
   renderRecentSessions();
   renderShopGrid();
-  if (!visitingProfile) {
+  if (!isViewingOtherUserRoom()) {
     scene3d.setCompanions({ cat, plant, dog });
   }
 }
@@ -567,7 +659,7 @@ function renderShopGrid() {
         const res = await platform.equipItem(item.id);
         if (res?.ok && res.state) {
           appState = res.state;
-          if (!visitingProfile) scene3d.applyDecor(appState.inventory.equipped);
+          if (!isViewingOtherUserRoom()) scene3d.applyDecor(appState.inventory.equipped);
           refreshStatsUI();
           syncCloudRoom(false);
         }
@@ -579,7 +671,7 @@ function renderShopGrid() {
         const res = await platform.buyItem(item.id);
         if (res?.ok && res.state) {
           appState = res.state;
-          if (!visitingProfile) scene3d.applyDecor(appState.inventory.equipped);
+          if (!isViewingOtherUserRoom()) scene3d.applyDecor(appState.inventory.equipped);
           refreshStatsUI();
           syncCloudRoom(false);
           showToast(t('shopBoughtToast', { name: t(item.nameKey) }));
@@ -631,13 +723,28 @@ function updatePomodoroUI(pomoState, immediatePose = false) {
   miniPomoToggle.classList.toggle('active', pomoState.running);
 
   const groupFocusing = Boolean(roomPomoSnapshot && roomPomoSnapshot.running && roomPomoSnapshot.phase === 'focus');
-  scene3d.setFocusActive(pomoState.isFocusing || groupFocusing, immediatePose);
+  if (roomClient.roomCode) {
+    scene3d.setFocusActive(groupFocusing, immediatePose);
+  } else if (!visitingProfile) {
+    scene3d.setFocusActive(pomoState.isFocusing, immediatePose);
+  }
+
+  const sc = getSocialState();
+  if (sc.token) {
+    const focusingNow = isUserCurrentlyFocusing();
+    if (lastSentFocusState !== null && focusingNow !== lastSentFocusState) {
+      sendPresenceHeartbeat(true);
+    }
+  }
 }
 
 const pomodoro = new PomodoroTimer({
   callbacks: {
     onTick: (st) => updatePomodoroUI(st),
-    onStateChange: (st) => updatePomodoroUI(st),
+    onStateChange: (st) => {
+      updatePomodoroUI(st);
+      platform.schedulePomoDue(st.running ? st.targetEndMs : 0);
+    },
     onSessionComplete: async ({ minutes, startedAt, endedAt }) => {
       const task = (taskInputEl.value || '').trim();
       const res = await platform.recordSession({
@@ -659,7 +766,9 @@ const pomodoro = new PomodoroTimer({
         t('notifSessionTitle'),
         t('notifSessionBody', { min: minutes, coins: res?.coinsEarned ?? minutes })
       );
-      if (res?.dogUnlocked) {
+      if (res?.firstHourUnlocked) {
+        showToast(t('milestoneFirstHourToast'));
+      } else if (res?.dogUnlocked) {
         showToast(t('dogUnlockedToast'));
       } else if (res?.leveledUp) {
         const names = appState.settings.lang === 'en' ? 'Companions' : 'Companheiros';
@@ -688,7 +797,10 @@ const pomodoro = new PomodoroTimer({
         refreshStatsUI();
         syncCloudRoom(false);
       }
-      if (res?.credited) {
+      if (res?.firstHourUnlocked) {
+        if (appState?.settings?.notifySound !== false) audio.playChime(false);
+        showToast(t('milestoneFirstHourToast'));
+      } else if (res?.credited) {
         showToast(t('toastGentleCredit', { coins: res.coinsEarned, min: Math.floor(minutes) }));
       }
     },
@@ -726,7 +838,7 @@ function applyModeClass(mode) {
 }
 
 function setMood(mood, persist = true) {
-  if (!visitingProfile) {
+  if (!isViewingOtherUserRoom()) {
     scene3d.setMood(mood);
   }
   moodButtons.forEach((btn) => {
@@ -998,9 +1110,7 @@ function applyLanguage(lang, persist = true) {
   updateSpotifyAuthUI();
   renderUpdateStatus(lastUpdaterPayload, false);
   renderSocialUI();
-  if (visitingProfile && visitBannerText) {
-    visitBannerText.textContent = t('socialVisitingBanner', { name: visitingProfile.nickname });
-  }
+  updateSocialBannerUI();
   if (persist) {
     platform.updateSettings({ lang: chosen });
   }
@@ -1074,7 +1184,7 @@ function hydrateFromState(state) {
   applyMusicSource(currentMusicSource, false);
 
   applyLanguage(s.lang || 'pt-BR', false);
-  if (state.inventory?.equipped && !visitingProfile) {
+  if (state.inventory?.equipped && !isViewingOtherUserRoom()) {
     scene3d.applyDecor(state.inventory.equipped);
   }
   inputCityQuery.value = s.weather?.city?.name || '';
@@ -1089,10 +1199,14 @@ function hydrateFromState(state) {
     apiGetMe(state.social.apiUrl || DEFAULT_SOCIAL_API_URL, state.social.token).then((res) => {
       if (res.ok && res.data?.user) {
         updateSocialState({ user: res.data.user });
+        startPresenceHeartbeat();
       } else if (res.status === 401) {
+        stopPresenceHeartbeat();
         updateSocialState({ token: '', user: null });
       }
     });
+  } else {
+    stopPresenceHeartbeat();
   }
 }
 
@@ -1128,6 +1242,46 @@ function buildLocalRoomSnapshot() {
   };
 }
 
+function isViewingOtherUserRoom() {
+  if (visitingProfile) return true;
+  if (roomClient.roomCode) {
+    const myId = getSocialState().user?.id || '';
+    if (!roomHostProfile) return true;
+    if (roomHostProfile.id !== myId) return true;
+  }
+  return false;
+}
+
+function isUserCurrentlyFocusing() {
+  const localFocusing = Boolean(pomodoro?.getState?.().isFocusing);
+  const groupFocusing = Boolean(roomClient.roomCode && roomPomoSnapshot && roomPomoSnapshot.running && roomPomoSnapshot.phase === 'focus');
+  return localFocusing || groupFocusing;
+}
+
+async function sendPresenceHeartbeat(online = true) {
+  const sc = getSocialState();
+  if (!sc.token) return;
+  const focusing = online ? isUserCurrentlyFocusing() : false;
+  lastSentFocusState = online ? focusing : null;
+  await apiUpdatePresence(sc.apiUrl, sc.token, { isFocusing: focusing, online });
+}
+
+function startPresenceHeartbeat() {
+  stopPresenceHeartbeat();
+  const sc = getSocialState();
+  if (!sc.token) return;
+  sendPresenceHeartbeat(true);
+  presenceHeartbeatTimer = setInterval(() => {
+    sendPresenceHeartbeat(true);
+  }, 60_000);
+}
+
+function stopPresenceHeartbeat() {
+  clearInterval(presenceHeartbeatTimer);
+  presenceHeartbeatTimer = null;
+  lastSentFocusState = null;
+}
+
 function mapSocialError(errCode) {
   const table = {
     invalid_credentials: 'socialErrInvalidCreds',
@@ -1136,7 +1290,11 @@ function mapSocialError(errCode) {
     invalid_email: 'socialErrInvalidEmail',
     invalid_nickname: 'socialErrInvalidNick',
     friend_not_found: 'socialErrFriendNotFound',
+    room_not_found: 'socialErrRoomNotFound',
+    not_friends: 'socialErrNotFriends',
+    rate_limited: 'socialErrRateLimited',
     cannot_add_self: 'socialErrSelfFriend',
+    invalid_reset_code: 'socialErrInvalidResetCode',
     offline: 'socialErrOffline',
   };
   return t(table[errCode] || 'socialErrOffline');
@@ -1147,13 +1305,17 @@ function renderSocialUI() {
   const sc = getSocialState();
   const loggedIn = Boolean(sc.token && sc.user);
 
-  socialAuthView.classList.toggle('hidden', loggedIn);
+  socialAuthView.classList.toggle('hidden', loggedIn || resetViewOpen);
+  if (socialResetView) {
+    socialResetView.classList.toggle('hidden', loggedIn || !resetViewOpen);
+  }
   socialMainView.classList.toggle('hidden', !loggedIn);
 
   socialAuthTabButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.socialAuthTab === socialAuthMode);
   });
   if (socialNickField) socialNickField.classList.toggle('hidden', socialAuthMode !== 'register');
+  if (btnSocialForgot) btnSocialForgot.classList.toggle('hidden', socialAuthMode !== 'login');
   if (btnSocialSubmit) {
     btnSocialSubmit.textContent = t(socialAuthMode === 'register' ? 'socialRegisterBtn' : 'socialLoginBtn');
   }
@@ -1175,8 +1337,142 @@ function renderSocialUI() {
   if (inRoom && btnCopyRoomCode) {
     btnCopyRoomCode.textContent = roomClient.roomCode;
   }
+  renderFriendRequests();
   renderFriendsList();
+  renderBlockedUsers();
   renderRoomMembersAndChat();
+}
+
+function getBlockedUserIds() {
+  const list = Array.isArray(appState?.settings?.blockedUsers) ? appState.settings.blockedUsers : [];
+  return new Set(list.map((b) => b.userId));
+}
+
+function renderBlockedUsers() {
+  if (!socialBlockedBoxEl) return;
+  const list = Array.isArray(appState?.settings?.blockedUsers) ? appState.settings.blockedUsers : [];
+  socialBlockedBoxEl.innerHTML = '';
+  if (!list.length) {
+    socialBlockedBoxEl.classList.add('hidden');
+    return;
+  }
+  socialBlockedBoxEl.classList.remove('hidden');
+
+  const title = document.createElement('div');
+  title.className = 'section-label';
+  title.textContent = t('socialBlockedTitle');
+  socialBlockedBoxEl.appendChild(title);
+
+  for (const item of list) {
+    const row = document.createElement('div');
+    row.className = 'social-friend-row';
+    const meta = document.createElement('span');
+    meta.className = 'social-friend-name';
+    meta.textContent = item.nickname || item.userId;
+    const unblockBtn = document.createElement('button');
+    unblockBtn.className = 'seg-btn';
+    unblockBtn.textContent = t('socialUnblockBtn');
+    unblockBtn.addEventListener('click', async () => {
+      const next = (appState?.settings?.blockedUsers || []).filter((b) => b.userId !== item.userId);
+      const updated = await platform.updateSettings({ blockedUsers: next });
+      if (updated) appState = updated;
+      renderBlockedUsers();
+      renderRoomMembersAndChat();
+      showToast(t('socialUnblockToast', { name: item.nickname || item.userId }));
+    });
+    row.append(meta, unblockBtn);
+    socialBlockedBoxEl.appendChild(row);
+  }
+}
+
+function renderFriendRequests() {
+  if (!socialRequestsBoxEl) return;
+  const incoming = Array.isArray(cachedRequests?.incoming) ? cachedRequests.incoming : [];
+  const outgoing = Array.isArray(cachedRequests?.outgoing) ? cachedRequests.outgoing : [];
+  socialRequestsBoxEl.innerHTML = '';
+
+  if (!incoming.length && !outgoing.length) {
+    socialRequestsBoxEl.classList.add('hidden');
+    return;
+  }
+  socialRequestsBoxEl.classList.remove('hidden');
+
+  const title = document.createElement('div');
+  title.className = 'section-label';
+  title.textContent = t('socialPendingRequestsTitle');
+  socialRequestsBoxEl.appendChild(title);
+
+  for (const req of incoming) {
+    const row = document.createElement('div');
+    row.className = 'social-friend-row';
+    const meta = document.createElement('div');
+    meta.className = 'social-friend-meta';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'social-friend-name';
+    nameEl.textContent = req.nickname;
+    const tagEl = document.createElement('span');
+    tagEl.className = 'social-request-tag';
+    tagEl.textContent = `${req.friendCode} · ${t('socialIncomingTag')}`;
+    meta.append(nameEl, tagEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'social-friend-actions';
+    const acceptBtn = document.createElement('button');
+    acceptBtn.className = 'seg-btn active';
+    acceptBtn.textContent = t('socialAcceptBtn');
+    acceptBtn.addEventListener('click', async () => {
+      const sc = getSocialState();
+      const res = await apiAcceptFriendRequest(sc.apiUrl, sc.token, req.id);
+      if (res.ok) {
+        showToast(t('socialFriendRequestAccepted', { name: req.nickname }));
+        await refreshFriendsList();
+      } else {
+        showToast(mapSocialError(res.error));
+      }
+    });
+
+    const declineBtn = document.createElement('button');
+    declineBtn.className = 'icon-btn danger';
+    declineBtn.title = t('socialDeclineBtn');
+    declineBtn.textContent = '×';
+    declineBtn.addEventListener('click', async () => {
+      const sc = getSocialState();
+      const res = await apiDeleteFriendRequest(sc.apiUrl, sc.token, req.id);
+      if (res.ok) await refreshFriendsList();
+    });
+
+    actions.append(acceptBtn, declineBtn);
+    row.append(meta, actions);
+    socialRequestsBoxEl.appendChild(row);
+  }
+
+  for (const req of outgoing) {
+    const row = document.createElement('div');
+    row.className = 'social-friend-row';
+    const meta = document.createElement('div');
+    meta.className = 'social-friend-meta';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'social-friend-name';
+    nameEl.textContent = req.nickname;
+    const tagEl = document.createElement('span');
+    tagEl.className = 'social-request-tag';
+    tagEl.textContent = `${req.friendCode} · ${t('socialOutgoingTag')}`;
+    meta.append(nameEl, tagEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'social-friend-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'seg-btn';
+    cancelBtn.textContent = t('socialCancelBtn');
+    cancelBtn.addEventListener('click', async () => {
+      const sc = getSocialState();
+      const res = await apiDeleteFriendRequest(sc.apiUrl, sc.token, req.id);
+      if (res.ok) await refreshFriendsList();
+    });
+    actions.append(cancelBtn);
+    row.append(meta, actions);
+    socialRequestsBoxEl.appendChild(row);
+  }
 }
 
 function renderFriendsList() {
@@ -1196,10 +1492,15 @@ function renderFriendsList() {
     meta.className = 'social-friend-meta';
     const nameEl = document.createElement('span');
     nameEl.className = 'social-friend-name';
-    nameEl.textContent = friend.nickname;
+    const dot = document.createElement('span');
+    dot.className = `social-online-dot${friend.isOnline ? ' is-online' : ''}`;
+    nameEl.append(dot, document.createTextNode(friend.nickname));
     const codeEl = document.createElement('span');
     codeEl.className = 'social-friend-code';
-    codeEl.textContent = `${friend.friendCode} · ${friend.room?.totalFocusMinutes || 0}m`;
+    const statusSuffix = friend.isOnline
+      ? ` · ${t(friend.isFocusing ? 'socialFocusing' : 'socialOnline')}`
+      : '';
+    codeEl.textContent = `${friend.friendCode} · ${friend.room?.totalFocusMinutes || 0}m${statusSuffix}`;
     meta.append(nameEl, codeEl);
 
     const actions = document.createElement('div');
@@ -1227,11 +1528,21 @@ function renderFriendsList() {
 async function refreshFriendsList() {
   const sc = getSocialState();
   if (!sc.token) return;
-  const res = await apiGetFriends(sc.apiUrl, sc.token);
-  if (res.ok && Array.isArray(res.data?.friends)) {
-    cachedFriends = res.data.friends;
-    renderFriendsList();
+  const [friendsRes, reqsRes] = await Promise.all([
+    apiGetFriends(sc.apiUrl, sc.token),
+    apiGetFriendRequests(sc.apiUrl, sc.token),
+  ]);
+  if (friendsRes.ok && Array.isArray(friendsRes.data?.friends)) {
+    cachedFriends = friendsRes.data.friends;
   }
+  if (reqsRes.ok && reqsRes.data) {
+    cachedRequests = {
+      incoming: Array.isArray(reqsRes.data.incoming) ? reqsRes.data.incoming : [],
+      outgoing: Array.isArray(reqsRes.data.outgoing) ? reqsRes.data.outgoing : [],
+    };
+  }
+  renderFriendRequests();
+  renderFriendsList();
 }
 
 async function syncCloudRoom(showFeedback = false) {
@@ -1248,32 +1559,103 @@ async function syncCloudRoom(showFeedback = false) {
   }
 }
 
-function enterFriendVisit(profile) {
-  if (!profile || !profile.room) return;
-  visitingProfile = profile;
-  const r = profile.room;
-  if (r.equipped) scene3d.applyDecor(r.equipped);
-  if (r.companions) scene3d.setCompanions(r.companions);
-  if (r.mood) scene3d.setMood(r.mood);
-  if (r.weather) scene3d.setWeather(r.weather);
-  if (r.season) scene3d.setSeason(r.season);
-  if (visitBannerText) visitBannerText.textContent = t('socialVisitingBanner', { name: profile.nickname });
-  if (visitBanner) visitBanner.classList.remove('hidden');
-  closeDrawers();
-  renderCurrentFrame();
+function applyRoomSnapshotVisuals(room = {}) {
+  if (room.equipped) scene3d.applyDecor(room.equipped);
+  if (room.companions) scene3d.setCompanions(room.companions);
+  if (room.mood) scene3d.setMood(room.mood);
+  if (room.weather) scene3d.setWeather(room.weather);
+  if (room.season) scene3d.setSeason(room.season);
 }
 
-function exitFriendVisit() {
-  if (!visitingProfile) return;
-  visitingProfile = null;
-  if (visitBanner) visitBanner.classList.add('hidden');
+function restoreLocalRoomVisuals() {
+  scene3d.setStudyRoomMode(false);
+  scene3d.setGuestAvatars([]);
+  scene3d.setPrimaryAvatarVisible(true);
+  scene3d.setPrimaryAvatarLabel(null);
   if (appState?.inventory?.equipped) {
     scene3d.applyDecor(appState.inventory.equipped);
   }
   refreshStatsUI();
   setMood(appState?.settings?.mood || 'auto', false);
   applyWeatherVisualsAndUI();
+  updatePomodoroUI(pomodoro.getState(), true);
   renderCurrentFrame();
+}
+
+function updateSocialBannerUI() {
+  if (!visitBanner || !visitBannerText) return;
+  if (roomClient.roomCode) {
+    const hostName = roomHostProfile?.nickname || roomHostMeta?.nickname || '...';
+    visitBannerText.textContent = t('socialStudyRoomBanner', {
+      code: roomClient.roomCode,
+      host: hostName,
+    });
+    if (btnReturnHome) btnReturnHome.textContent = t('socialLeaveRoomBtn');
+    visitBanner.classList.remove('hidden');
+    return;
+  }
+  if (visitingProfile) {
+    const key = visitingProfile.isOnline ? 'socialVisitingBannerOnline' : 'socialVisitingBannerOffline';
+    visitBannerText.textContent = t(key, { name: visitingProfile.nickname });
+    if (btnReturnHome) btnReturnHome.textContent = t('socialReturnHomeBtn');
+    visitBanner.classList.remove('hidden');
+    return;
+  }
+  visitBanner.classList.add('hidden');
+  if (btnReturnHome) btnReturnHome.textContent = t('socialReturnHomeBtn');
+}
+
+function applyFriendVisitVisuals(profile) {
+  if (!profile || !profile.room) return;
+  visitingProfile = profile;
+  scene3d.setStudyRoomMode(false);
+  scene3d.setGuestAvatars([]);
+  applyRoomSnapshotVisuals(profile.room);
+
+  if (profile.isOnline) {
+    scene3d.setPrimaryAvatarVisible(true);
+    scene3d.setPrimaryAvatarLabel({
+      id: profile.id,
+      nickname: profile.nickname,
+      isHost: false,
+      isSelf: false,
+    });
+    scene3d.setFocusActive(Boolean(profile.isFocusing), true);
+  } else {
+    scene3d.setPrimaryAvatarVisible(false);
+    scene3d.setPrimaryAvatarLabel(null);
+  }
+  updateSocialBannerUI();
+}
+
+function enterFriendVisit(profile) {
+  if (!profile || !profile.room) return;
+  if (roomClient.roomCode) {
+    leaveStudyRoom({ silent: true });
+  }
+  applyFriendVisitVisuals(profile);
+  clearInterval(visitRefreshTimer);
+  visitRefreshTimer = setInterval(async () => {
+    if (!visitingProfile) return;
+    const sc = getSocialState();
+    if (!sc.token) return;
+    const res = await apiVisitFriend(sc.apiUrl, sc.token, visitingProfile.friendCode);
+    if (res.ok && res.data?.profile && visitingProfile?.friendCode === res.data.profile.friendCode) {
+      applyFriendVisitVisuals(res.data.profile);
+      renderCurrentFrame();
+    }
+  }, 20_000);
+  closeDrawers();
+  renderCurrentFrame();
+}
+
+function exitFriendVisit() {
+  clearInterval(visitRefreshTimer);
+  visitRefreshTimer = null;
+  if (!visitingProfile) return;
+  visitingProfile = null;
+  updateSocialBannerUI();
+  restoreLocalRoomVisuals();
 }
 
 async function visitFriendByCode(code) {
@@ -1287,10 +1669,42 @@ async function visitFriendByCode(code) {
   }
 }
 
+function canCurrentUserControlRoomPomo() {
+  const hostId = roomHostMeta?.userId || roomHostProfile?.id || '';
+  if (!hostId) return true;
+  const hostConnected = roomMembers.some((m) => m.isHost || m.userId === hostId);
+  if (!hostConnected) return true;
+  const myId = getSocialState().user?.id || '';
+  return Boolean(myId && myId === hostId);
+}
+
+function updateRoomControlsPermission() {
+  const allowed = canCurrentUserControlRoomPomo();
+  const hint = allowed ? '' : t('socialRoomHostOnlyHint');
+  [btnRoomStart, btnRoomPause, btnRoomReset, btnRoomSkip].forEach((btn) => {
+    if (!btn) return;
+    btn.disabled = !allowed;
+    if (hint) btn.title = hint;
+  });
+}
+
+function applyQuietFocusChat() {
+  const isQuiet = Boolean(
+    chkRoomQuietFocus?.checked &&
+    roomPomoSnapshot &&
+    roomPomoSnapshot.running &&
+    roomPomoSnapshot.phase === 'focus'
+  );
+  if (socialChatLogEl) socialChatLogEl.classList.toggle('hidden', isQuiet);
+  if (socialChatInputRow) socialChatInputRow.classList.toggle('hidden', isQuiet);
+}
+
 function renderRoomPomoDisplay() {
   if (!roomPomoClockEl || !roomPomoPhaseEl) return;
   if (!roomPomoSnapshot) {
     roomPomoClockEl.textContent = '25:00';
+    updateRoomControlsPermission();
+    applyQuietFocusChat();
     return;
   }
   const p = roomPomoSnapshot;
@@ -1303,33 +1717,166 @@ function renderRoomPomoDisplay() {
   roomPomoPhaseEl.classList.toggle('is-break', isBreak);
   if (btnRoomStart) btnRoomStart.classList.toggle('hidden', Boolean(p.running));
   if (btnRoomPause) btnRoomPause.classList.toggle('hidden', !p.running);
+  updateRoomControlsPermission();
+  applyQuietFocusChat();
 }
 
 function renderRoomMembersAndChat() {
   if (socialRoomMembersEl) {
     socialRoomMembersEl.textContent = t('socialRoomMembers', { count: Math.max(1, roomMembers.length) });
   }
+  updateRoomControlsPermission();
+  if (socialRoomMemberChipsEl) {
+    socialRoomMemberChipsEl.innerHTML = '';
+    const myId = getSocialState().user?.id || '';
+    const hostId = roomHostMeta?.userId || roomHostProfile?.id || '';
+    for (const m of roomMembers) {
+      const isHost = Boolean(m.isHost || (hostId && m.userId === hostId));
+      const isSelf = Boolean(myId && m.userId === myId);
+      const chip = document.createElement('span');
+      chip.className = `social-member-chip${isHost ? ' is-host' : ''}${isSelf ? ' is-self' : ''}`;
+      const dot = document.createElement('span');
+      dot.className = 'social-online-dot is-online';
+      const labelParts = [];
+      if (isHost) labelParts.push('👑');
+      labelParts.push(m.nickname || 'Visitante');
+      if (isHost) labelParts.push(`[${t('socialStudyRoomHostBadge')}]`);
+      if (isSelf) labelParts.push(`(${t('socialStudyRoomYouBadge')})`);
+      chip.append(dot, document.createTextNode(labelParts.join(' ')));
+      socialRoomMemberChipsEl.appendChild(chip);
+    }
+  }
   if (!socialChatLogEl) return;
   socialChatLogEl.innerHTML = '';
+  const blockedIds = getBlockedUserIds();
+  const myUserId = getSocialState().user?.id || '';
   for (const m of roomMessages) {
+    if (m.kind !== 'system' && m.userId && blockedIds.has(m.userId)) {
+      continue;
+    }
     const line = document.createElement('div');
     line.className = `social-chat-msg${m.kind === 'system' ? ' is-system' : ''}`;
     if (m.kind === 'system') {
-      line.textContent = m.text;
+      line.textContent = m.systemKey ? t(m.systemKey, { name: m.nickname || 'Toca Foco' }) : m.text;
     } else {
+      const contentWrap = document.createElement('span');
+      contentWrap.className = 'social-chat-text';
       const strong = document.createElement('strong');
       strong.textContent = `${m.nickname}: `;
       const span = document.createElement('span');
       span.textContent = m.text;
-      line.append(strong, span);
+      contentWrap.append(strong, span);
+      line.append(contentWrap);
+
+      if (m.userId && m.userId !== myUserId) {
+        const actions = document.createElement('span');
+        actions.className = 'social-chat-actions';
+
+        const repBtn = document.createElement('button');
+        repBtn.className = 'social-chat-act-btn';
+        repBtn.title = t('socialReportTooltip');
+        repBtn.textContent = '🚩';
+        repBtn.addEventListener('click', () => {
+          pendingReportMsg = m;
+          if (socialReportTargetEl) {
+            socialReportTargetEl.textContent = t('socialReportTitle', { name: m.nickname || 'Visitante' });
+          }
+          if (socialReportBar) socialReportBar.classList.remove('hidden');
+        });
+
+        const blkBtn = document.createElement('button');
+        blkBtn.className = 'social-chat-act-btn';
+        blkBtn.title = t('socialBlockTooltip');
+        blkBtn.textContent = '🚫';
+        blkBtn.addEventListener('click', async () => {
+          const prev = Array.isArray(appState?.settings?.blockedUsers) ? appState.settings.blockedUsers : [];
+          if (prev.some((b) => b.userId === m.userId)) return;
+          const next = [...prev, {
+            userId: m.userId,
+            nickname: m.nickname || 'Visitante',
+            blockedAt: new Date().toISOString(),
+          }];
+          const updated = await platform.updateSettings({ blockedUsers: next });
+          if (updated) appState = updated;
+          renderBlockedUsers();
+          renderRoomMembersAndChat();
+          showToast(t('socialBlockToast', { name: m.nickname || 'Visitante' }));
+        });
+
+        actions.append(repBtn, blkBtn);
+        line.append(actions);
+      }
     }
     socialChatLogEl.appendChild(line);
   }
   socialChatLogEl.scrollTop = socialChatLogEl.scrollHeight;
+  applyQuietFocusChat();
+}
+
+function applyStudyRoomHostProfile(hostProfile) {
+  if (!hostProfile || !roomClient.roomCode) return;
+  roomHostProfile = hostProfile;
+  if (hostProfile.room) {
+    applyRoomSnapshotVisuals(hostProfile.room);
+  }
+  updateSocialBannerUI();
+  syncStudyRoomAvatars3D();
+}
+
+function syncStudyRoomAvatars3D() {
+  if (!roomClient.roomCode) return;
+  const hostUserId = roomHostMeta?.userId || roomHostProfile?.id || '';
+  const myId = getSocialState().user?.id || '';
+  scene3d.setStudyRoomMode(true, {
+    roomCode: roomClient.roomCode,
+    clockOffsetMs: roomClockOffsetMs,
+    hostId: hostUserId,
+  });
+
+  const hostMember = roomMembers.find((m) => m.isHost || (hostUserId && m.userId === hostUserId));
+  if (hostMember) {
+    scene3d.setPrimaryAvatarVisible(true);
+    scene3d.setPrimaryAvatarLabel({
+      id: hostMember.userId,
+      nickname: hostMember.nickname,
+      isHost: true,
+      isSelf: Boolean(myId && hostMember.userId === myId),
+    });
+  } else {
+    scene3d.setPrimaryAvatarVisible(false);
+    scene3d.setPrimaryAvatarLabel(null);
+  }
+
+  const guests = roomMembers
+    .filter((m) => !hostMember || m.userId !== hostMember.userId)
+    .map((m) => ({
+      userId: m.userId,
+      nickname: m.nickname,
+      isHost: false,
+      isSelf: Boolean(myId && m.userId === myId),
+    }));
+  scene3d.setGuestAvatars(guests);
+  updateSocialBannerUI();
+  renderCurrentFrame();
+}
+
+function ensureStudyRoomHostLoaded() {
+  if (roomHostProfile || !roomClient.roomCode) return;
+  const sc = getSocialState();
+  if (!sc.token) return;
+  const targetRoom = roomClient.roomCode;
+  if (roomHostMeta?.friendCode) {
+    apiVisitFriend(sc.apiUrl, sc.token, roomHostMeta.friendCode).then((res) => {
+      if (res.ok && res.data?.profile && roomClient.roomCode === targetRoom) {
+        applyStudyRoomHostProfile(res.data.profile);
+      }
+    });
+  }
 }
 
 const roomClient = new StudyRoomClient({
   onRoomState: (msg) => {
+    if (msg.host) roomHostMeta = msg.host;
     if (msg.pomo) {
       if (Number.isFinite(msg.pomo.serverNowMs)) {
         roomClockOffsetMs = msg.pomo.serverNowMs - Date.now();
@@ -1340,6 +1887,8 @@ const roomClient = new StudyRoomClient({
     }
     if (Array.isArray(msg.members)) roomMembers = msg.members;
     if (Array.isArray(msg.messages)) roomMessages = msg.messages;
+    ensureStudyRoomHostLoaded();
+    syncStudyRoomAvatars3D();
     renderRoomMembersAndChat();
     if (msg.phaseCompleted) {
       if (appState?.settings?.notifySound !== false) {
@@ -1354,8 +1903,14 @@ const roomClient = new StudyRoomClient({
     if (roomMessages.length > 80) roomMessages = roomMessages.slice(-80);
     renderRoomMembersAndChat();
   },
-  onPresence: (members) => {
+  onPresence: (members, host, serverNowMs) => {
+    if (Number.isFinite(serverNowMs)) {
+      roomClockOffsetMs = serverNowMs - Date.now();
+    }
+    if (host) roomHostMeta = host;
     roomMembers = Array.isArray(members) ? members : [];
+    ensureStudyRoomHostLoaded();
+    syncStudyRoomAvatars3D();
     renderRoomMembersAndChat();
   },
   onStatusChange: ({ state, roomCode }) => {
@@ -1371,39 +1926,117 @@ const roomClient = new StudyRoomClient({
   },
 });
 
-function joinStudyRoom(code) {
+async function joinStudyRoom(code, preloadedHost = null) {
   const sc = getSocialState();
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!sc.token || !cleanCode) return;
+
+  let resolvedHost = preloadedHost;
+  if (!resolvedHost) {
+    const res = await apiGetRoom(sc.apiUrl, sc.token, cleanCode);
+    if (!res.ok) {
+      showToast(mapSocialError(res.error));
+      return;
+    }
+    resolvedHost = res.data?.host || null;
+  }
+
+  const ticketRes = await apiGetRoomTicket(sc.apiUrl, sc.token, cleanCode);
+  if (!ticketRes.ok || !ticketRes.data?.ticket) {
+    showToast(mapSocialError(ticketRes.error));
+    return;
+  }
+
+  clearInterval(visitRefreshTimer);
+  visitRefreshTimer = null;
+  visitingProfile = null;
+
   socialActiveTab = 'room';
   roomMessages = [];
   roomMembers = [];
   roomPomoSnapshot = null;
-  roomClient.connect({ apiUrl: sc.apiUrl, roomCode: cleanCode, token: sc.token });
+  roomHostMeta = null;
+  roomHostProfile = null;
+
+  roomClient.connect({ apiUrl: sc.apiUrl, roomCode: cleanCode, ticket: ticketRes.data.ticket });
   clearInterval(roomTickTimer);
   roomTickTimer = setInterval(renderRoomPomoDisplay, 500);
+  scene3d.setStudyRoomMode(true, {
+    roomCode: cleanCode,
+    clockOffsetMs: roomClockOffsetMs,
+    hostId: resolvedHost?.id || '',
+  });
+  updateSocialBannerUI();
   renderSocialUI();
+
+  if (resolvedHost) {
+    applyStudyRoomHostProfile(resolvedHost);
+  }
 }
 
-function leaveStudyRoom() {
+function leaveStudyRoom({ silent = false } = {}) {
   clearInterval(roomTickTimer);
   roomTickTimer = null;
   roomPomoSnapshot = null;
   roomMembers = [];
   roomMessages = [];
+  roomHostMeta = null;
+  roomHostProfile = null;
   roomClient.disconnect();
-  updatePomodoroUI(pomodoro.getState());
+  updateSocialBannerUI();
+  restoreLocalRoomVisuals();
   renderSocialUI();
-  showToast(t('socialRoomDisconnected'));
+  if (!silent) {
+    showToast(t('socialRoomDisconnected'));
+  }
+}
+
+function updateSceneLabels() {
+  if (!sceneLabelsEl) return;
+  if (currentMode === 'mini') {
+    if (sceneLabelNodes.size > 0) {
+      sceneLabelsEl.innerHTML = '';
+      sceneLabelNodes.clear();
+    }
+    return;
+  }
+
+  const anchors = scene3d.getAvatarLabelAnchors();
+  const activeIds = new Set();
+
+  for (const a of anchors) {
+    activeIds.add(a.id);
+    let el = sceneLabelNodes.get(a.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'avatar-nametag';
+      sceneLabelNodes.set(a.id, el);
+      sceneLabelsEl.appendChild(el);
+    }
+    el.classList.toggle('is-host', Boolean(a.isHost));
+    el.classList.toggle('is-self', Boolean(a.isSelf));
+    el.textContent = a.isHost ? `👑 ${a.nickname}` : a.nickname;
+    el.style.left = `${a.xPct.toFixed(2)}%`;
+    el.style.top = `${a.yPct.toFixed(2)}%`;
+  }
+
+  for (const [id, el] of sceneLabelNodes.entries()) {
+    if (!activeIds.has(id)) {
+      el.remove();
+      sceneLabelNodes.delete(id);
+    }
+  }
 }
 
 function renderCurrentFrame() {
   if (currentMode === 'mini') {
     renderMiniCat(miniCatCtx, frameIndex, scene3d.getActiveMoodKey());
+    updateSceneLabels();
   } else {
     const elapsedSec = (performance.now() - startTimeMs) / 1000;
     scene3d.update(elapsedSec);
     scene3d.render();
+    updateSceneLabels();
   }
 }
 
@@ -1553,7 +2186,10 @@ btnSettings.addEventListener('click', () => openDrawer(drawerSettings));
 btnSocial.addEventListener('click', () => openDrawer(drawerSocial));
 btnShop.addEventListener('click', () => openDrawer(drawerShop));
 btnStats.addEventListener('click', () => openDrawer(drawerStats));
-btnReturnHome.addEventListener('click', exitFriendVisit);
+btnReturnHome.addEventListener('click', () => {
+  if (roomClient.roomCode) leaveStudyRoom();
+  else exitFriendVisit();
+});
 
 socialAuthTabButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1589,16 +2225,168 @@ btnSocialSubmit.addEventListener('click', async () => {
     return;
   }
   inputSocialPassword.value = '';
+  resetViewOpen = false;
   await updateSocialState({ token: res.data.token, user: res.data.user });
+  startPresenceHeartbeat();
   await refreshFriendsList();
 });
 
+if (btnSocialForgot) {
+  btnSocialForgot.addEventListener('click', () => {
+    resetViewOpen = true;
+    if (inputResetEmail && inputSocialEmail?.value && !inputResetEmail.value) {
+      inputResetEmail.value = inputSocialEmail.value.trim();
+    }
+    if (socialResetStatus) socialResetStatus.classList.add('hidden');
+    renderSocialUI();
+  });
+}
+
+if (btnResetBack) {
+  btnResetBack.addEventListener('click', () => {
+    resetViewOpen = false;
+    if (socialResetStatus) socialResetStatus.classList.add('hidden');
+    renderSocialUI();
+  });
+}
+
+if (btnResetSendCode) {
+  btnResetSendCode.addEventListener('click', async () => {
+    const email = (inputResetEmail?.value || '').trim();
+    const sc = getSocialState();
+    const res = await apiForgotPassword(sc.apiUrl, email);
+    if (socialResetStatus) {
+      socialResetStatus.classList.remove('hidden');
+      if (!res.ok) {
+        socialResetStatus.textContent = mapSocialError(res.error);
+      } else if (res.data?.delivery === 'not_configured') {
+        socialResetStatus.textContent = t('socialResetEmailNotReady');
+      } else {
+        socialResetStatus.textContent = t('socialResetSentMsg');
+      }
+    }
+  });
+}
+
+if (btnResetConfirm) {
+  btnResetConfirm.addEventListener('click', async () => {
+    const email = (inputResetEmail?.value || '').trim();
+    const code = (inputResetCode?.value || '').trim();
+    const newPassword = inputResetPassword?.value || '';
+    const sc = getSocialState();
+    const res = await apiResetPassword(sc.apiUrl, { email, code, newPassword });
+    if (!res.ok) {
+      if (socialResetStatus) {
+        socialResetStatus.classList.remove('hidden');
+        socialResetStatus.textContent = mapSocialError(res.error);
+      }
+      return;
+    }
+    if (inputResetCode) inputResetCode.value = '';
+    if (inputResetPassword) inputResetPassword.value = '';
+    if (inputSocialEmail && email) inputSocialEmail.value = email;
+    resetViewOpen = false;
+    renderSocialUI();
+    showToast(t('socialResetDoneToast'));
+  });
+}
+
+if (linkPrivacy) {
+  linkPrivacy.addEventListener('click', () => {
+    const base = String(getSocialState().apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');
+    platform.openExternal(`${base}/privacy`);
+  });
+}
+
+if (linkTerms) {
+  linkTerms.addEventListener('click', () => {
+    const base = String(getSocialState().apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');
+    platform.openExternal(`${base}/terms`);
+  });
+}
+
+if (btnReportCancel && socialReportBar) {
+  btnReportCancel.addEventListener('click', () => {
+    pendingReportMsg = null;
+    socialReportBar.classList.add('hidden');
+  });
+}
+
+if (btnReportSend) {
+  btnReportSend.addEventListener('click', async () => {
+    if (!pendingReportMsg) return;
+    const sc = getSocialState();
+    if (!sc.token) return;
+    const res = await apiReportChat(sc.apiUrl, sc.token, {
+      reportedUserId: pendingReportMsg.userId,
+      reportedNickname: pendingReportMsg.nickname || 'Visitante',
+      roomCode: roomClient.roomCode || '',
+      messageText: pendingReportMsg.text || '',
+      reason: selectReportReason?.value || 'other',
+    });
+    pendingReportMsg = null;
+    if (socialReportBar) socialReportBar.classList.add('hidden');
+    if (res.ok) {
+      showToast(t('socialReportSentToast'));
+    } else {
+      showToast(mapSocialError(res.error));
+    }
+  });
+}
+
 btnSocialLogout.addEventListener('click', async () => {
-  if (roomClient.roomCode) leaveStudyRoom();
+  if (roomClient.roomCode) leaveStudyRoom({ silent: true });
   exitFriendVisit();
+  await sendPresenceHeartbeat(false);
+  stopPresenceHeartbeat();
   cachedFriends = [];
+  cachedRequests = { incoming: [], outgoing: [] };
+  if (socialDeleteBox) socialDeleteBox.classList.add('hidden');
+  if (inputSocialDeletePass) inputSocialDeletePass.value = '';
   await updateSocialState({ token: '', user: null });
 });
+
+if (btnSocialDeleteToggle && socialDeleteBox) {
+  btnSocialDeleteToggle.addEventListener('click', () => {
+    socialDeleteBox.classList.toggle('hidden');
+  });
+}
+
+if (btnSocialDeleteCancel && socialDeleteBox) {
+  btnSocialDeleteCancel.addEventListener('click', () => {
+    socialDeleteBox.classList.add('hidden');
+    if (inputSocialDeletePass) inputSocialDeletePass.value = '';
+  });
+}
+
+if (btnSocialDeleteConfirm) {
+  btnSocialDeleteConfirm.addEventListener('click', async () => {
+    const sc = getSocialState();
+    const pass = inputSocialDeletePass ? inputSocialDeletePass.value : '';
+    if (!sc.token || !pass) {
+      showToast(mapSocialError('invalid_credentials'));
+      return;
+    }
+    const res = await apiDeleteMe(sc.apiUrl, sc.token, pass);
+    if (!res.ok) {
+      showToast(mapSocialError(res.error));
+      return;
+    }
+    if (roomClient.roomCode) leaveStudyRoom({ silent: true });
+    exitFriendVisit();
+    stopPresenceHeartbeat();
+    cachedFriends = [];
+    cachedRequests = { incoming: [], outgoing: [] };
+    if (socialDeleteBox) socialDeleteBox.classList.add('hidden');
+    if (inputSocialDeletePass) inputSocialDeletePass.value = '';
+    await updateSocialState({ token: '', user: null });
+    showToast(t('socialAccountDeletedToast'));
+  });
+}
+
+if (chkRoomQuietFocus) {
+  chkRoomQuietFocus.addEventListener('change', applyQuietFocusChat);
+}
 
 btnCopyFriendCode.addEventListener('click', () => {
   const code = btnCopyFriendCode.textContent || '';
@@ -1619,6 +2407,11 @@ btnAddFriend.addEventListener('click', async () => {
   const res = await apiAddFriend(sc.apiUrl, sc.token, code);
   if (res.ok) {
     inputFriendCode.value = '';
+    if (res.data?.status === 'requested') {
+      showToast(t('socialFriendRequestSent', { name: res.data?.target?.nickname || code }));
+    } else if (res.data?.status === 'accepted') {
+      showToast(t('socialFriendRequestAccepted', { name: res.data?.friend?.nickname || code }));
+    }
     await refreshFriendsList();
   } else {
     showToast(mapSocialError(res.error));
@@ -1630,9 +2423,10 @@ btnSyncRoom.addEventListener('click', () => syncCloudRoom(true));
 btnCreateRoom.addEventListener('click', async () => {
   const sc = getSocialState();
   if (!sc.token) return;
+  await syncCloudRoom(false);
   const res = await apiCreateRoom(sc.apiUrl, sc.token);
   if (res.ok && res.data?.code) {
-    joinStudyRoom(res.data.code);
+    joinStudyRoom(res.data.code, res.data.host || null);
   } else {
     showToast(mapSocialError(res.error));
   }
@@ -1646,7 +2440,7 @@ btnJoinRoom.addEventListener('click', () => {
   }
 });
 
-btnLeaveRoom.addEventListener('click', leaveStudyRoom);
+btnLeaveRoom.addEventListener('click', () => leaveStudyRoom());
 btnRoomStart.addEventListener('click', () => roomClient.sendStart());
 btnRoomPause.addEventListener('click', () => roomClient.sendPause());
 btnRoomReset.addEventListener('click', () => roomClient.sendReset());
@@ -1664,7 +2458,96 @@ inputSocialChat.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') sendRoomChatMessage();
 });
 btnWeatherBadge.addEventListener('click', () => openDrawer(drawerSettings));
-btnOpenDev.addEventListener('click', () => openDrawer(drawerDev));
+if (btnCopyDiag) {
+  btnCopyDiag.addEventListener('click', () => {
+    const sc = getSocialState();
+    const diag = {
+      app: 'Toca Foco',
+      version: currentAppVersion,
+      isPackaged: isPackagedApp,
+      mode: currentMode,
+      pixelMode: isPixelMode,
+      reducedMotion: isReducedMotion,
+      socialLoggedIn: Boolean(sc.token && sc.user),
+      activeRoomCode: roomClient.roomCode || null,
+      recentErrors: diagnosticErrors.slice(-10),
+    };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(JSON.stringify(diag, null, 2)).catch(() => {});
+    }
+    showToast(t('copyDiagToast'));
+  });
+}
+function updateOnboardingStepUI(step = onboardingStep) {
+  onboardingStep = Math.max(1, Math.min(3, step));
+  onboardSteps.forEach((el, idx) => {
+    if (el) el.classList.toggle('hidden', idx + 1 !== onboardingStep);
+  });
+  onboardDots.forEach((dot) => {
+    dot.classList.toggle('active', Number(dot.dataset.onboardDot) === onboardingStep);
+  });
+  if (chkOnboardAutostart) {
+    chkOnboardAutostart.checked = Boolean(appState?.settings?.autoStart ?? true);
+  }
+  const totalMin = Math.max(0, Number(appState?.economy?.totalFocusMinutes) || 0);
+  if (onboardMilestoneTextEl) {
+    onboardMilestoneTextEl.textContent = `${Math.min(60, totalMin)} / 60 min · +50 🪙`;
+  }
+  if (onboardMilestoneBarEl) {
+    onboardMilestoneBarEl.style.width = `${Math.min(100, Math.round((totalMin / 60) * 100))}%`;
+  }
+}
+
+function openOnboarding(step = 1) {
+  if (!onboardingOverlay) return;
+  closeDrawers();
+  updateOnboardingStepUI(step);
+  onboardingOverlay.classList.remove('hidden');
+}
+
+async function finishOnboarding() {
+  if (onboardingOverlay) onboardingOverlay.classList.add('hidden');
+  const next = await platform.updateSettings({ onboardingDone: true });
+  if (next) appState = next;
+}
+
+if (btnOnboardSkip) btnOnboardSkip.addEventListener('click', finishOnboarding);
+if (btnOnboardNext1) btnOnboardNext1.addEventListener('click', () => updateOnboardingStepUI(2));
+if (btnOnboardBack2) btnOnboardBack2.addEventListener('click', () => updateOnboardingStepUI(1));
+if (btnOnboardNext2) btnOnboardNext2.addEventListener('click', () => updateOnboardingStepUI(3));
+if (btnOnboardBack3) btnOnboardBack3.addEventListener('click', () => updateOnboardingStepUI(2));
+if (btnOnboardFinish) btnOnboardFinish.addEventListener('click', finishOnboarding);
+
+onboardPresetButtons.forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    onboardPresetButtons.forEach((b) => b.classList.toggle('active', b === btn));
+    const isLong = btn.dataset.onboardPreset === '50-10';
+    const focusMin = isLong ? 50 : 25;
+    const shortBreakMin = isLong ? 10 : 5;
+    if (inputFocusMin) inputFocusMin.value = focusMin;
+    if (inputShortMin) inputShortMin.value = shortBreakMin;
+    pomodoro.updateConfig({ focusMin, shortBreakMin });
+    const next = await platform.updateSettings({ focusMin, shortBreakMin });
+    if (next) appState = next;
+  });
+});
+
+if (chkOnboardAutostart) {
+  chkOnboardAutostart.addEventListener('change', async () => {
+    const enabled = Boolean(chkOnboardAutostart.checked);
+    if (chkAutoStart) chkAutoStart.checked = enabled;
+    const next = await platform.updateSettings({ autoStart: enabled });
+    if (next) appState = next;
+  });
+}
+
+if (btnReplayOnboarding) {
+  btnReplayOnboarding.addEventListener('click', () => openOnboarding(1));
+}
+
+btnOpenDev.addEventListener('click', () => {
+  if (!isPackagedApp) openDrawer(drawerDev);
+});
 shopSlotButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     activeShopSlot = btn.dataset.slot || 'all';
@@ -1678,7 +2561,7 @@ document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDrawers();
-  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+  if (!isPackagedApp && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
     e.preventDefault();
     openDrawer(drawerDev);
   }
@@ -1899,7 +2782,10 @@ chkNotifySound.addEventListener('change', () => {
 });
 chkVacation.addEventListener('change', async () => {
   const next = await platform.updateSettings({ vacationMode: chkVacation.checked });
-  if (next) appState = next;
+  if (next) {
+    appState = next;
+    refreshStatsUI();
+  }
 });
 chkReducedMotion.addEventListener('change', () => {
   applyReducedMotion(chkReducedMotion.checked, true);
@@ -1943,12 +2829,16 @@ btnImportSave.addEventListener('click', async () => {
 });
 
 restDayButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     btn.classList.toggle('active');
     const restDays = restDayButtons
       .filter((b) => b.classList.contains('active'))
       .map((b) => Number(b.dataset.day));
-    platform.updateSettings({ restDays });
+    const next = await platform.updateSettings({ restDays });
+    if (next) {
+      appState = next;
+      refreshStatsUI();
+    }
   });
 });
 
@@ -1994,6 +2884,7 @@ platform.onVisibilityChange((visible) => {
 platform.onModeChange((mode) => applyModeClass(mode));
 platform.onPinChange((pinned) => btnPin.classList.toggle('active', pinned));
 platform.onPomoShortcut(() => pomodoro.toggle());
+platform.onPomoDue(() => pomodoro.tick());
 platform.onUpdateStatus((payload) => renderUpdateStatus(payload, true));
 
 platform.onCaptureCommand(({ mood, forceHud }) => {
@@ -2009,6 +2900,25 @@ document.addEventListener('visibilitychange', () => {
   else startLoop();
 });
 
+window.addEventListener('beforeunload', () => {
+  const sc = getSocialState();
+  if (!sc.token) return;
+  const base = String(sc.apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');
+  try {
+    fetch(`${base}/api/me/presence`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sc.token}`,
+      },
+      body: JSON.stringify({ online: false, isFocusing: false }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Ignore shutdown network error
+  }
+});
+
 // Boot
 async function boot() {
   audio.onTrackChange = () => updateAudioLabels();
@@ -2022,12 +2932,17 @@ async function boot() {
     platform.getUpdateStatus(),
   ]);
   shopCatalog = Array.isArray(catalog) ? catalog : [];
-  if (appInfo?.isPackaged && btnOpenDev) {
+  isPackagedApp = Boolean(appInfo?.isPackaged);
+  currentAppVersion = appInfo?.version || '0.1.0';
+  if (isPackagedApp && btnOpenDev) {
     btnOpenDev.classList.add('hidden');
   }
 
   if (loaded) {
     hydrateFromState(loaded);
+    if (!loaded.settings?.onboardingDone && currentMode !== 'mini') {
+      openOnboarding(1);
+    }
   } else {
     initI18n('pt-BR');
     applyTranslations(document);

@@ -36,7 +36,18 @@ function buildDailyTotalsMap(sessions = []) {
   return totals;
 }
 
-export function computeStatsSummary(sessions = [], todayDateStr = toLocalDateStr(new Date())) {
+function isDateInVacationRanges(dateStr, vacationRanges = []) {
+  if (!Array.isArray(vacationRanges) || vacationRanges.length === 0) return false;
+  for (const r of vacationRanges) {
+    if (!r || typeof r.from !== 'string') continue;
+    if (dateStr >= r.from && (r.to === null || r.to === undefined || dateStr <= r.to)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function computeStatsSummary(sessions = [], todayDateStr = toLocalDateStr(new Date()), options = {}) {
   const daily = buildDailyTotalsMap(sessions);
   const todayMs = parseDateUtcMs(todayDateStr);
 
@@ -58,13 +69,36 @@ export function computeStatsSummary(sessions = [], todayDateStr = toLocalDateStr
     if (s.completed) completedCount += 1;
   }
 
-  // Consecutive focus days ending today (or yesterday if today not yet focused)
+  // Gentle consecutive focus days: skips configured restDays and recorded vacationRanges
   let currentStreak = 0;
-  if (Number.isFinite(todayMs)) {
-    let cursorMs = daily.get(todayDateStr) > 0 ? todayMs : todayMs - DAY_MS;
-    while (daily.get(utcMsToDateStr(cursorMs)) > 0) {
-      currentStreak += 1;
-      cursorMs -= DAY_MS;
+  if (Number.isFinite(todayMs) && daily.size > 0) {
+    const restSet = new Set(Array.isArray(options.restDays) ? options.restDays : []);
+    const vacationRanges = Array.isArray(options.vacationRanges) ? options.vacationRanges : [];
+
+    let earliestMs = Infinity;
+    for (const dateKey of daily.keys()) {
+      const ms = parseDateUtcMs(dateKey);
+      if (Number.isFinite(ms) && ms < earliestMs) {
+        earliestMs = ms;
+      }
+    }
+
+    if (Number.isFinite(earliestMs)) {
+      for (let cursorMs = todayMs; cursorMs >= earliestMs; cursorMs -= DAY_MS) {
+        const dStr = utcMsToDateStr(cursorMs);
+        if ((daily.get(dStr) || 0) > 0) {
+          currentStreak += 1;
+          continue;
+        }
+        if (dStr === todayDateStr) {
+          continue;
+        }
+        const weekday = new Date(cursorMs).getUTCDay();
+        if (restSet.has(weekday) || isDateInVacationRanges(dStr, vacationRanges)) {
+          continue;
+        }
+        break;
+      }
     }
   }
 

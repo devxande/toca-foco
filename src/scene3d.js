@@ -1,4 +1,5 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
+import { computeStudyRoomChoreography } from './study-sync.js';
 import {
   createToonGradientMap,
   createWoodFloorTexture,
@@ -223,6 +224,44 @@ const CAT_RUG_POS = { x: -0.82, y: 0.06, z: 0.35 };
 const DOG_REST_POS = { x: -0.42, y: 0.06, z: 1.08 };
 const DOG_PLAY_POS = { x: 0.18, y: 0.06, z: 0.72 };
 
+const PRIMARY_AVATAR_PALETTE = {
+  hoodie: 0x5c918e,
+  hoodieShade: 0x477372,
+  skin: 0xf4c7a8,
+  hair: 0x52363b,
+  headphone: 0xdb765a,
+  pants: 0x394059,
+};
+
+const GUEST_AVATAR_PALETTES = [
+  { hoodie: 0xc96b5c, hoodieShade: 0xa14e41, skin: 0xf2c2a2, hair: 0x38282c, headphone: 0xebc063, pants: 0x363b4d },
+  { hoodie: 0x6f7eb8, hoodieShade: 0x536194, skin: 0xe3ac89, hair: 0x2a1f24, headphone: 0xf2a0a8, pants: 0x2d3245 },
+  { hoodie: 0xb88b54, hoodieShade: 0x916a3c, skin: 0xf6cfb5, hair: 0x6b4331, headphone: 0x6ab89b, pants: 0x43394a },
+  { hoodie: 0x8f6b99, hoodieShade: 0x6e4e78, skin: 0xd99e7c, hair: 0x241d29, headphone: 0xf2d179, pants: 0x31384a },
+  { hoodie: 0x63996c, hoodieShade: 0x497852, skin: 0xf4c7a8, hair: 0x7d4c34, headphone: 0xe8836b, pants: 0x3b4054 },
+  { hoodie: 0xd48394, hoodieShade: 0xa86070, skin: 0xf5ccb0, hair: 0x47333d, headphone: 0x7ec2d4, pants: 0x373c4f },
+  { hoodie: 0x5d8ba8, hoodieShade: 0x446b85, skin: 0xc98a67, hair: 0x21191e, headphone: 0xf0a868, pants: 0x2f3447 },
+];
+
+const STUDY_GUEST_STATIONS = [
+  { id: 'sofa_n', groupKey: 'sofa', exitPos: SOFA_EXIT_POS, x: 1.74, y: 0.49, z: 1.12, rotY: Math.PI / 2, seated: true, focusProp: 'laptop' },
+  { id: 'bed_edge', groupKey: 'bed', exitPos: BED_EXIT_POS, x: -1.15, y: 0.49, z: 1.56, rotY: -Math.PI / 2, seated: true, focusProp: 'laptop' },
+  { id: 'sofa_s', groupKey: 'sofa', exitPos: SOFA_EXIT_POS, x: 1.74, y: 0.49, z: 1.84, rotY: Math.PI / 2, seated: true, focusProp: 'laptop' },
+  { id: 'window', groupKey: 'window', exitPos: SW_PASS, x: -1.88, y: 0.57, z: -0.25, rotY: -Math.PI / 3, seated: false, focusProp: 'book' },
+  { id: 'desk_side', groupKey: 'desk_side', exitPos: DESK_EXIT_POS, x: 2.18, y: 0.57, z: -1.15, rotY: 0.25, seated: false, focusProp: 'book' },
+  { id: 'rug', groupKey: 'stretch', exitPos: HUB_POS, x: 0.48, y: 0.57, z: 0.22, rotY: -Math.PI / 4, seated: false, focusProp: 'book' },
+  { id: 'plant', groupKey: 'plant', exitPos: NORTH_PASS, x: -1.58, y: 0.57, z: -1.72, rotY: -Math.PI * 0.75, seated: false, focusProp: 'book' },
+];
+
+function pickGuestPalette(userId) {
+  const str = String(userId || 'guest');
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash * 31) + str.charCodeAt(i)) >>> 0;
+  }
+  return GUEST_AVATAR_PALETTES[hash % GUEST_AVATAR_PALETTES.length];
+}
+
 function normalizeAngleDiff(target, current) {
   let diff = (target - current) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
@@ -257,6 +296,14 @@ export class RoomScene3D {
     this.dogState = { unlocked: false, stage: 1, mood: 'happy' };
     this.dogMode = 'rest';
     this.dogSwitchTimer = 24;
+    this.studyRoomMode = false;
+    this.studyRoomCode = '';
+    this.studyClockOffsetMs = 0;
+    this.studyHostId = '';
+    this.lastStudySlotKey = '';
+    this.primaryAvatarLabel = null;
+    this.guestAvatars = [];
+    this.guestSignature = '';
     this.equippedDecor = {
       rug: 'rug_classic',
       poster: 'poster_coffee',
@@ -511,6 +558,7 @@ export class RoomScene3D {
     const sofaTex = createSofaTexture();
     const posterTex = createPosterTexture();
     const laptopTex = createLaptopScreenTexture();
+    this.laptopTex = laptopTex;
 
     this.textures = {
       rug_classic: rugTex,
@@ -1216,99 +1264,405 @@ export class RoomScene3D {
     this.roomGroup.add(chair);
 
     // Upgraded Chibi 3D Avatar
-    this.avatarGroup = new THREE.Group();
+    const primaryRig = this.createChibiRig(PRIMARY_AVATAR_PALETTE);
+    this.avatarGroup = primaryRig.group;
     this.avatarGroup.position.set(1.14, 0.56, -1.18);
+    this.seatedThighs = primaryRig.seatedThighs;
+    this.legLPivot = primaryRig.legLPivot;
+    this.legRPivot = primaryRig.legRPivot;
+    this.avatarUpper = primaryRig.upper;
+    this.armL = primaryRig.armL;
+    this.armR = primaryRig.armR;
+    this.avatarHead = primaryRig.head;
+    this.avatarBook = primaryRig.book;
+    this.wateringCan = primaryRig.wateringCan;
 
-    const hoodieMat = this.toonMat({ color: 0x5c918e });
-    const hoodieShadeMat = this.toonMat({ color: 0x477372 });
-    const skinMat = this.toonMat({ color: 0xf4c7a8 });
-    const blushMat = this.toonMat({ color: 0xeba196 });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x24171a });
-    const hairMat = this.toonMat({ color: 0x52363b });
-    const headphoneMat = this.toonMat({ color: 0xdb765a });
-    const pantsMat = this.toonMat({ color: 0x394059 });
-    const shoeMat = this.toonMat({ color: 0xf2e9dc });
-
-    // Seated thighs (hidden while standing/walking) + articulated walking legs
-    this.seatedThighs = this.addBox(this.avatarGroup, 0.42, 0.16, 0.44, pantsMat, 0, 0.08, -0.08);
-
-    this.legLPivot = new THREE.Group();
-    this.legLPivot.position.set(-0.11, 0.08, -0.26);
-    this.addBox(this.legLPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
-    this.addBox(this.legLPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
-    this.avatarGroup.add(this.legLPivot);
-
-    this.legRPivot = new THREE.Group();
-    this.legRPivot.position.set(0.11, 0.08, -0.26);
-    this.addBox(this.legRPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
-    this.addBox(this.legRPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
-    this.avatarGroup.add(this.legRPivot);
-
-    this.avatarUpper = new THREE.Group();
-    this.avatarUpper.position.set(0, 0.16, 0.02);
-    this.addBox(this.avatarUpper, 0.44, 0.42, 0.34, hoodieMat, 0, 0.21, 0);
-    this.addBox(this.avatarUpper, 0.36, 0.12, 0.14, hoodieShadeMat, 0, 0.37, 0.15);
-
-    this.armL = new THREE.Group();
-    this.armL.position.set(-0.26, 0.33, -0.05);
-    this.addBox(this.armL, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
-    this.addBox(this.armL, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
-    this.avatarUpper.add(this.armL);
-
-    this.armR = new THREE.Group();
-    this.armR.position.set(0.26, 0.33, -0.05);
-    this.addBox(this.armR, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
-    this.addBox(this.armR, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
-    this.avatarUpper.add(this.armR);
-
-    // Chibi Head + Eyes + Blush + Layered Hair + Headphones
-    this.avatarHead = new THREE.Group();
-    this.avatarHead.position.set(0, 0.62, -0.02);
-    this.addBox(this.avatarHead, 0.46, 0.42, 0.44, skinMat, 0, 0, 0);
-    // Cute pixel eyes & rosy blush on front (-Z)
-    this.addBox(this.avatarHead, 0.05, 0.06, 0.02, eyeMat, -0.1, -0.02, -0.22, false);
-    this.addBox(this.avatarHead, 0.05, 0.06, 0.02, eyeMat, 0.1, -0.02, -0.22, false);
-    this.addBox(this.avatarHead, 0.07, 0.04, 0.02, blushMat, -0.15, -0.08, -0.22, false);
-    this.addBox(this.avatarHead, 0.07, 0.04, 0.02, blushMat, 0.15, -0.08, -0.22, false);
-    // Layered hair crown, back hair, and bangs
-    this.addBox(this.avatarHead, 0.5, 0.2, 0.48, hairMat, 0, 0.16, 0.02);
-    this.addBox(this.avatarHead, 0.5, 0.36, 0.16, hairMat, 0, 0.02, 0.19);
-    this.addBox(this.avatarHead, 0.14, 0.12, 0.08, hairMat, -0.14, 0.09, -0.21);
-    this.addBox(this.avatarHead, 0.14, 0.12, 0.08, hairMat, 0.14, 0.09, -0.21);
-    this.addBox(this.avatarHead, 0.16, 0.08, 0.08, hairMat, 0, 0.11, -0.21);
-    // Headphones arch & earcups
-    this.addBox(this.avatarHead, 0.56, 0.07, 0.1, headphoneMat, 0, 0.27, 0);
-    this.addBox(this.avatarHead, 0.08, 0.2, 0.18, headphoneMat, -0.27, 0.02, 0);
-    this.addBox(this.avatarHead, 0.08, 0.2, 0.18, headphoneMat, 0.27, 0.02, 0);
-
-    this.avatarUpper.add(this.avatarHead);
-
-    // Open cozy book held while relaxing on the sofa
-    this.avatarBook = new THREE.Group();
-    this.avatarBook.position.set(0, 0.22, -0.44);
-    this.avatarBook.rotation.x = 0.45;
-    this.addBox(this.avatarBook, 0.32, 0.03, 0.22, this.toonMat({ color: 0xb85c4b }), 0, 0, 0, false);
-    this.addBox(this.avatarBook, 0.28, 0.04, 0.19, paperMat, 0, 0.015, 0, false);
-    this.avatarBook.visible = false;
-    this.avatarUpper.add(this.avatarBook);
-
-    // Cute watering can held while watering the corner monstera
-    this.wateringCan = new THREE.Group();
-    this.wateringCan.position.set(0.26, 0.2, -0.44);
-    const canMat = this.toonMat({ color: 0x62a8b8 });
-    this.addBox(this.wateringCan, 0.18, 0.16, 0.2, canMat, 0, 0, 0, false);
-    const spout = this.addBox(this.wateringCan, 0.05, 0.05, 0.22, canMat, 0, 0.04, -0.18, false);
-    spout.rotation.x = -0.35;
-    this.wateringCan.visible = false;
-    this.avatarUpper.add(this.wateringCan);
-
-    this.avatarGroup.add(this.avatarUpper);
     this.roomGroup.add(this.avatarGroup);
+    this.guestAvatarsGroup = new THREE.Group();
+    this.roomGroup.add(this.guestAvatarsGroup);
     this.applySeatedPose('sofa');
   }
 
+  createChibiRig(palette = PRIMARY_AVATAR_PALETTE) {
+    const group = new THREE.Group();
+
+    const hoodieMat = this.toonMat({ color: palette.hoodie });
+    const hoodieShadeMat = this.toonMat({ color: palette.hoodieShade });
+    const skinMat = this.toonMat({ color: palette.skin });
+    const blushMat = this.toonMat({ color: 0xeba196 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x24171a });
+    const hairMat = this.toonMat({ color: palette.hair });
+    const headphoneMat = this.toonMat({ color: palette.headphone });
+    const pantsMat = this.toonMat({ color: palette.pants });
+    const shoeMat = this.toonMat({ color: 0xf2e9dc });
+    const paperMat = this.toonMat({ color: 0xfbf4e4 });
+
+    const seatedThighs = this.addBox(group, 0.42, 0.16, 0.44, pantsMat, 0, 0.08, -0.08);
+
+    const legLPivot = new THREE.Group();
+    legLPivot.position.set(-0.11, 0.08, -0.26);
+    this.addBox(legLPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
+    this.addBox(legLPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
+    group.add(legLPivot);
+
+    const legRPivot = new THREE.Group();
+    legRPivot.position.set(0.11, 0.08, -0.26);
+    this.addBox(legRPivot, 0.16, 0.42, 0.16, pantsMat, 0, -0.26, 0);
+    this.addBox(legRPivot, 0.17, 0.1, 0.24, shoeMat, 0, -0.53, -0.04);
+    group.add(legRPivot);
+
+    const upper = new THREE.Group();
+    upper.position.set(0, 0.16, 0.02);
+    this.addBox(upper, 0.44, 0.42, 0.34, hoodieMat, 0, 0.21, 0);
+    this.addBox(upper, 0.36, 0.12, 0.14, hoodieShadeMat, 0, 0.37, 0.15);
+
+    const armL = new THREE.Group();
+    armL.position.set(-0.26, 0.33, -0.05);
+    this.addBox(armL, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
+    this.addBox(armL, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
+    upper.add(armL);
+
+    const armR = new THREE.Group();
+    armR.position.set(0.26, 0.33, -0.05);
+    this.addBox(armR, 0.14, 0.14, 0.36, hoodieMat, 0, -0.04, -0.16);
+    this.addBox(armR, 0.1, 0.1, 0.1, skinMat, 0, -0.04, -0.36);
+    upper.add(armR);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.62, -0.02);
+    this.addBox(head, 0.46, 0.42, 0.44, skinMat, 0, 0, 0);
+    this.addBox(head, 0.05, 0.06, 0.02, eyeMat, -0.1, -0.02, -0.22, false);
+    this.addBox(head, 0.05, 0.06, 0.02, eyeMat, 0.1, -0.02, -0.22, false);
+    this.addBox(head, 0.07, 0.04, 0.02, blushMat, -0.15, -0.08, -0.22, false);
+    this.addBox(head, 0.07, 0.04, 0.02, blushMat, 0.15, -0.08, -0.22, false);
+    this.addBox(head, 0.5, 0.2, 0.48, hairMat, 0, 0.16, 0.02);
+    this.addBox(head, 0.5, 0.36, 0.16, hairMat, 0, 0.02, 0.19);
+    this.addBox(head, 0.14, 0.12, 0.08, hairMat, -0.14, 0.09, -0.21);
+    this.addBox(head, 0.14, 0.12, 0.08, hairMat, 0.14, 0.09, -0.21);
+    this.addBox(head, 0.16, 0.08, 0.08, hairMat, 0, 0.11, -0.21);
+    this.addBox(head, 0.56, 0.07, 0.1, headphoneMat, 0, 0.27, 0);
+    this.addBox(head, 0.08, 0.2, 0.18, headphoneMat, -0.27, 0.02, 0);
+    this.addBox(head, 0.08, 0.2, 0.18, headphoneMat, 0.27, 0.02, 0);
+    upper.add(head);
+
+    const book = new THREE.Group();
+    book.position.set(0, 0.22, -0.44);
+    book.rotation.x = 0.45;
+    this.addBox(book, 0.32, 0.03, 0.22, this.toonMat({ color: 0xb85c4b }), 0, 0, 0, false);
+    this.addBox(book, 0.28, 0.04, 0.19, paperMat, 0, 0.015, 0, false);
+    book.visible = false;
+    upper.add(book);
+
+    const wateringCan = new THREE.Group();
+    wateringCan.position.set(0.26, 0.2, -0.44);
+    const canMat = this.toonMat({ color: 0x62a8b8 });
+    this.addBox(wateringCan, 0.18, 0.16, 0.2, canMat, 0, 0, 0, false);
+    const spout = this.addBox(wateringCan, 0.05, 0.05, 0.22, canMat, 0, 0.04, -0.18, false);
+    spout.rotation.x = -0.35;
+    wateringCan.visible = false;
+    upper.add(wateringCan);
+
+    // Portable lap mini-laptop for Study Room guests
+    const laptop = new THREE.Group();
+    laptop.position.set(0, 0.14, -0.34);
+    const lapShellMat = this.toonMat({ color: 0xb0bccd });
+    const lapScreenMat = new THREE.MeshBasicMaterial(
+      this.laptopTex ? { map: this.laptopTex } : { color: 0x63e8ff }
+    );
+    this.addBox(laptop, 0.38, 0.03, 0.25, lapShellMat, 0, 0, 0, false);
+    const laptopLid = new THREE.Group();
+    laptopLid.position.set(0, 0.02, -0.11);
+    laptopLid.rotation.x = -0.25;
+    this.addBox(laptopLid, 0.38, 0.23, 0.025, lapShellMat, 0, 0.115, 0, false);
+    const lapScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.19), lapScreenMat);
+    lapScreen.position.set(0, 0.12, 0.015);
+    laptopLid.add(lapScreen);
+    laptop.add(laptopLid);
+    laptop.visible = false;
+    upper.add(laptop);
+
+    group.add(upper);
+
+    return {
+      group,
+      seatedThighs,
+      legLPivot,
+      legRPivot,
+      upper,
+      armL,
+      armR,
+      head,
+      book,
+      wateringCan,
+      laptop,
+      laptopLid,
+    };
+  }
+
+  setPrimaryAvatarVisible(visible) {
+    if (this.avatarGroup) {
+      this.avatarGroup.visible = Boolean(visible);
+    }
+  }
+
+  setPrimaryAvatarLabel(labelObj) {
+    this.primaryAvatarLabel = labelObj && labelObj.nickname
+      ? {
+          id: String(labelObj.id || 'primary'),
+          nickname: String(labelObj.nickname),
+          isHost: Boolean(labelObj.isHost),
+          isSelf: Boolean(labelObj.isSelf),
+        }
+      : null;
+  }
+
+  setStudyRoomMode(enabled, { roomCode = '', clockOffsetMs = 0, hostId = '', immediate = false } = {}) {
+    const wasEnabled = this.studyRoomMode;
+    const prevCode = this.studyRoomCode;
+    this.studyRoomMode = Boolean(enabled);
+
+    if (this.studyRoomMode) {
+      const nextCode = String(roomCode || prevCode || '').trim().toUpperCase();
+      this.studyRoomCode = nextCode;
+      if (Number.isFinite(clockOffsetMs)) {
+        this.studyClockOffsetMs = clockOffsetMs;
+      }
+      if (hostId) {
+        this.studyHostId = String(hostId);
+      }
+      if (!wasEnabled || (nextCode && nextCode !== prevCode)) {
+        this.lastStudySlotKey = '';
+      }
+      if (!wasEnabled && immediate && this.isFocusing) {
+        this.walkQueue = [];
+        this.applySeatedPose('desk');
+      }
+    } else {
+      this.studyRoomCode = '';
+      this.studyHostId = '';
+      this.lastStudySlotKey = '';
+    }
+  }
+
+  getOccupiedStudyGroups(excludeId = null) {
+    const occupied = new Set();
+    if (excludeId !== 'primary' && this.avatarGroup && this.avatarGroup.visible) {
+      const pKey = this.avatarPose === 'walking' ? this.walkTargetPose : this.avatarPose;
+      if (pKey) occupied.add(pKey);
+    }
+    for (const g of this.guestAvatars) {
+      if (excludeId && g.userId === excludeId) continue;
+      if (g.stationId) occupied.add(g.stationId);
+      if (g.targetStationId) occupied.add(g.targetStationId);
+      const st = STUDY_GUEST_STATIONS.find((s) => s.id === (g.targetStationId || g.stationId));
+      if (st?.groupKey) occupied.add(st.groupKey);
+    }
+    return occupied;
+  }
+
+  applyGuestStationPose(g, station) {
+    if (!g || !g.rig || !station) return;
+    const rig = g.rig;
+    g.station = station;
+    g.stationId = station.id;
+    g.targetStationId = station.id;
+    g.walking = false;
+    g.walkQueue = [];
+
+    rig.group.position.set(station.x + (g.offsetX || 0), station.y, station.z + (g.offsetZ || 0));
+    rig.group.rotation.y = station.rotY;
+
+    if (station.seated) {
+      rig.seatedThighs.visible = true;
+      rig.legLPivot.position.set(-0.11, 0.08, -0.26);
+      rig.legRPivot.position.set(0.11, 0.08, -0.26);
+    } else {
+      rig.seatedThighs.visible = false;
+      rig.legLPivot.position.set(-0.11, 0.06, 0);
+      rig.legRPivot.position.set(0.11, 0.06, 0);
+    }
+    rig.legLPivot.rotation.x = 0;
+    rig.legRPivot.rotation.x = 0;
+    rig.armL.rotation.set(0, 0, 0);
+    rig.armR.rotation.set(0, 0, 0);
+
+    if (this.isFocusing) {
+      rig.laptop.visible = station.focusProp === 'laptop';
+      rig.book.visible = station.focusProp === 'book';
+    } else {
+      rig.laptop.visible = false;
+      rig.book.visible = g.gesture === 'read';
+    }
+    rig.wateringCan.visible = false;
+  }
+
+  startGuestWalkTo(g, targetStation) {
+    if (!g || !g.rig || !targetStation) return;
+    const fromStation = g.station || STUDY_GUEST_STATIONS[0];
+    const rig = g.rig;
+    const waypoints = [];
+
+    if (!g.walking && fromStation.exitPos) {
+      waypoints.push({ ...fromStation.exitPos });
+    }
+    waypoints.push({ ...HUB_POS });
+    if (targetStation.exitPos && targetStation.exitPos !== HUB_POS) {
+      waypoints.push({ ...targetStation.exitPos });
+    }
+    waypoints.push({
+      x: targetStation.x + (g.offsetX || 0),
+      y: targetStation.y,
+      z: targetStation.z + (g.offsetZ || 0),
+    });
+
+    g.station = targetStation;
+    g.targetStationId = targetStation.id;
+    g.walking = true;
+    g.walkQueue = waypoints;
+    rig.laptop.visible = false;
+    rig.book.visible = false;
+    rig.seatedThighs.visible = false;
+    rig.legLPivot.position.set(-0.11, 0.06, 0);
+    rig.legRPivot.position.set(0.11, 0.06, 0);
+  }
+
+  setGuestAvatars(guests = []) {
+    if (!this.guestAvatarsGroup) return;
+    const list = [...(Array.isArray(guests) ? guests : [])].sort((a, b) =>
+      String(a.userId || '').localeCompare(String(b.userId || ''))
+    );
+    const signature = list
+      .map((g) => `${g.userId || ''}:${g.nickname || ''}:${g.isSelf ? '1' : '0'}`)
+      .join('|');
+    if (signature === this.guestSignature) return;
+    this.guestSignature = signature;
+
+    const existingById = new Map(this.guestAvatars.map((g) => [g.userId, g]));
+    const incomingIds = new Set(list.map((g, idx) => String(g.userId || `guest-${idx}`)));
+
+    // Dispose and remove guests who left without disturbing staying guests
+    for (const g of this.guestAvatars) {
+      if (!incomingIds.has(g.userId)) {
+        if (g.rig?.group) {
+          this.guestAvatarsGroup.remove(g.rig.group);
+          g.rig.group.traverse((obj) => {
+            if (obj.isMesh) {
+              if (obj.geometry) obj.geometry.dispose();
+              if (obj.material) {
+                if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+                else obj.material.dispose();
+              }
+            }
+          });
+        }
+      }
+    }
+
+    const choreo = this.studyRoomMode
+      ? computeStudyRoomChoreography({
+          roomCode: this.studyRoomCode,
+          nowMs: Date.now() + this.studyClockOffsetMs,
+          hostId: this.studyHostId,
+          guestIds: list.map((g, idx) => String(g.userId || `guest-${idx}`)),
+          isFocusing: this.isFocusing,
+        })
+      : null;
+
+    const nextGuests = [];
+    list.forEach((guest, idx) => {
+      const uid = String(guest.userId || `guest-${idx}`);
+      const homeIdx = idx % STUDY_GUEST_STATIONS.length;
+      const overflowRing = Math.floor(idx / STUDY_GUEST_STATIONS.length);
+      const offsetX = overflowRing > 0 ? ((idx % 2 === 0 ? 1 : -1) * 0.45 * overflowRing) : 0;
+      const offsetZ = overflowRing > 0 ? (0.35 * overflowRing) : 0;
+
+      const existing = existingById.get(uid);
+      if (existing) {
+        existing.nickname = String(guest.nickname || 'Visitante');
+        existing.isHost = Boolean(guest.isHost);
+        existing.isSelf = Boolean(guest.isSelf);
+        existing.homeStationIdx = homeIdx;
+        existing.offsetX = offsetX;
+        existing.offsetZ = offsetZ;
+        nextGuests.push(existing);
+        return;
+      }
+
+      const assigned = choreo?.guests?.[uid];
+      const station = (assigned && STUDY_GUEST_STATIONS.find((s) => s.id === assigned.stationId))
+        || STUDY_GUEST_STATIONS[homeIdx];
+      const rig = this.createChibiRig(pickGuestPalette(guest.userId || guest.nickname));
+
+      const entry = {
+        userId: uid,
+        nickname: String(guest.nickname || 'Visitante'),
+        isHost: Boolean(guest.isHost),
+        isSelf: Boolean(guest.isSelf),
+        rig,
+        homeStationIdx: homeIdx,
+        stationId: station.id,
+        targetStationId: station.id,
+        station,
+        offsetX,
+        offsetZ,
+        walking: false,
+        walkQueue: [],
+        walkCycle: 0,
+        idleTimer: 7 + idx * 3.2,
+        gesture: assigned?.gesture || (idx % 2 === 0 ? 'read' : 'relax'),
+        gestureTimer: 4.5 + idx * 1.7,
+        phase: idx * 1.17,
+      };
+
+      this.applyGuestStationPose(entry, station);
+      this.guestAvatarsGroup.add(rig.group);
+      nextGuests.push(entry);
+    });
+
+    this.guestAvatars = nextGuests;
+    this.lastStudySlotKey = '';
+  }
+
+  getAvatarLabelAnchors() {
+    if (!this.camera) return [];
+    this.camera.updateMatrixWorld();
+    const anchors = [];
+    const tmp = new THREE.Vector3();
+
+    if (this.avatarGroup && this.avatarGroup.visible && this.primaryAvatarLabel) {
+      this.avatarGroup.getWorldPosition(tmp);
+      tmp.y += 1.24;
+      tmp.project(this.camera);
+      anchors.push({
+        id: this.primaryAvatarLabel.id,
+        nickname: this.primaryAvatarLabel.nickname,
+        isHost: this.primaryAvatarLabel.isHost,
+        isSelf: this.primaryAvatarLabel.isSelf,
+        xPct: (tmp.x * 0.5 + 0.5) * 100,
+        yPct: (-tmp.y * 0.5 + 0.5) * 100,
+      });
+    }
+
+    for (const g of this.guestAvatars) {
+      if (!g.rig?.group || !g.rig.group.visible) continue;
+      g.rig.group.getWorldPosition(tmp);
+      tmp.y += 1.24;
+      tmp.project(this.camera);
+      anchors.push({
+        id: g.userId,
+        nickname: g.nickname,
+        isHost: g.isHost,
+        isSelf: g.isSelf,
+        xPct: (tmp.x * 0.5 + 0.5) * 100,
+        yPct: (-tmp.y * 0.5 + 0.5) * 100,
+      });
+    }
+
+    return anchors;
+  }
+
   isWalking() {
-    return this.avatarPose === 'walking';
+    return this.avatarPose === 'walking' || this.guestAvatars.some((g) => g.walking);
   }
 
   buildWalkPath(fromPose, toPose) {
@@ -1346,12 +1700,48 @@ export class RoomScene3D {
   }
 
   setFocusActive(isFocusing, immediate = false) {
+    const prevFocusing = this.isFocusing;
     this.isFocusing = Boolean(isFocusing);
     const desiredPose = this.isFocusing ? 'desk' : 'sofa';
 
     if (this.laptopLight) {
       const cfg = MOOD_CONFIGS[this.getActiveMoodKey()];
       this.laptopLight.intensity = cfg.laptopInt * (this.isFocusing ? 1.2 : 0.75);
+    }
+
+    if (this.studyRoomMode) {
+      if (this.isFocusing) {
+        const choreo = computeStudyRoomChoreography({
+          roomCode: this.studyRoomCode,
+          nowMs: Date.now() + this.studyClockOffsetMs,
+          hostId: this.studyHostId,
+          guestIds: this.guestAvatars.map((g) => g.userId),
+          isFocusing: true,
+        });
+        for (const g of this.guestAvatars) {
+          const stId = choreo.guests[g.userId]?.stationId;
+          const homeStation = STUDY_GUEST_STATIONS.find((s) => s.id === stId)
+            || STUDY_GUEST_STATIONS[g.homeStationIdx]
+            || STUDY_GUEST_STATIONS[0];
+          if (immediate || this.reducedMotion) {
+            this.applyGuestStationPose(g, homeStation);
+          } else if (g.targetStationId !== homeStation.id || (!g.walking && g.stationId !== homeStation.id)) {
+            this.startGuestWalkTo(g, homeStation);
+          } else if (!g.walking) {
+            this.applyGuestStationPose(g, homeStation);
+          }
+        }
+      } else {
+        if (prevFocusing) {
+          this.lastStudySlotKey = '';
+        }
+        for (const g of this.guestAvatars) {
+          g.rig.laptop.visible = false;
+          if (!g.walking) {
+            g.rig.book.visible = g.gesture === 'read';
+          }
+        }
+      }
     }
 
     if (immediate) {
@@ -1364,12 +1754,17 @@ export class RoomScene3D {
       if (this.avatarPose === 'desk' && this.walkQueue.length === 0) return;
       if (this.avatarPose === 'walking' && this.walkTargetPose === 'desk') return;
       this.startWalkTo('desk');
+    } else if (this.studyRoomMode) {
+      if (prevFocusing) {
+        this.lastStudySlotKey = '';
+      }
     } else {
-      // Returning from focus to idle routine: walk to sofa (then cycle randomly)
+      const idleChoices = IDLE_STATION_KEYS;
+      const fallbackIdle = idleChoices[0] || 'sofa';
       if (IDLE_STATION_KEYS.includes(this.avatarPose) && this.walkQueue.length === 0) return;
       if (this.avatarPose === 'walking' && IDLE_STATION_KEYS.includes(this.walkTargetPose)) return;
       this.idleSwitchTimer = 24 + Math.random() * 10;
-      this.startWalkTo('sofa');
+      this.startWalkTo(fallbackIdle);
     }
   }
 
@@ -1957,14 +2352,60 @@ export class RoomScene3D {
       this.dogHead.rotation.z = boredDog ? -0.1 : Math.sin(elapsedSec * 1.6) * 0.06;
     }
 
-    // Avatar autonomous idle routine when not focusing
-    if (!this.isFocusing && this.avatarPose !== 'walking') {
+    // Avatar autonomous idle routine when not focusing (synced in Study Room, local random in Solo)
+    const primaryVisible = !this.avatarGroup || this.avatarGroup.visible;
+    if (this.studyRoomMode && !this.isFocusing) {
+      const syncedNow = Date.now() + this.studyClockOffsetMs;
+      const choreo = computeStudyRoomChoreography({
+        roomCode: this.studyRoomCode,
+        nowMs: syncedNow,
+        hostId: this.studyHostId,
+        guestIds: this.guestAvatars.map((g) => g.userId),
+        isFocusing: false,
+      });
+      const slotKey = `${choreo.slotIndex}:${choreo.gestureSlot}:${this.guestAvatars.map((g) => g.userId).join(',')}`;
+      if (slotKey !== this.lastStudySlotKey) {
+        const isInitialPlacement = this.lastStudySlotKey === '' && this.avatarPose !== 'walking' && !this.guestAvatars.some((g) => g.walking);
+        this.lastStudySlotKey = slotKey;
+
+        if (primaryVisible) {
+          const desiredHostPose = choreo.host.stationKey;
+          const currentHostTarget = this.avatarPose === 'walking' ? this.walkTargetPose : this.avatarPose;
+          if (desiredHostPose && desiredHostPose !== currentHostTarget) {
+            if (isInitialPlacement || this.reducedMotion) {
+              this.walkQueue = [];
+              this.applySeatedPose(desiredHostPose);
+            } else {
+              this.startWalkTo(desiredHostPose);
+            }
+          }
+        }
+
+        for (const g of this.guestAvatars) {
+          const assign = choreo.guests[g.userId];
+          if (!assign) continue;
+          g.gesture = assign.gesture;
+          if (assign.stationId && assign.stationId !== g.targetStationId) {
+            const st = STUDY_GUEST_STATIONS.find((s) => s.id === assign.stationId);
+            if (st) {
+              if (isInitialPlacement || this.reducedMotion) {
+                this.applyGuestStationPose(g, st);
+              } else {
+                this.startGuestWalkTo(g, st);
+              }
+            }
+          }
+        }
+      }
+    } else if (!this.isFocusing && primaryVisible && this.avatarPose !== 'walking') {
       this.idleSwitchTimer -= dt;
       if (this.idleSwitchTimer <= 0) {
         const choices = IDLE_STATION_KEYS.filter((k) => k !== this.avatarPose);
-        const nextPose = choices[Math.floor(Math.random() * choices.length)] || 'sofa';
         this.idleSwitchTimer = 22 + Math.random() * 14;
-        this.startWalkTo(nextPose);
+        if (choices.length > 0) {
+          const nextPose = choices[Math.floor(Math.random() * choices.length)];
+          this.startWalkTo(nextPose);
+        }
       }
     }
 
@@ -2024,11 +2465,16 @@ export class RoomScene3D {
       const station = AVATAR_STATIONS[this.avatarPose] || AVATAR_STATIONS.sofa;
       this.avatarGroup.rotation.y += normalizeAngleDiff(station.rotY, this.avatarGroup.rotation.y) * Math.min(1, dt * 10);
       if (this.avatarPose === 'desk') {
-        this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
-        this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+        if (this.studyRoomMode && !this.isFocusing) {
+          this.armL.rotation.x = 0.08 + Math.sin(elapsedSec * 1.6) * 0.08;
+          this.armR.rotation.x = 0.08 + Math.cos(elapsedSec * 1.8) * 0.08;
+        } else {
+          this.armL.rotation.x = Math.sin(elapsedSec * 11) * 0.08;
+          this.armR.rotation.x = Math.cos(elapsedSec * 11.5) * 0.08;
+        }
       } else if (this.avatarPose === 'sofa') {
-        this.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
-        this.armR.rotation.x = 0.12 + Math.sin(elapsedSec * 1.4) * 0.02;
+        this.armL.rotation.x = 0.14 + Math.sin(elapsedSec * 1.8) * 0.06;
+        this.armR.rotation.x = 0.14 + Math.cos(elapsedSec * 1.8) * 0.06;
       } else if (this.avatarPose === 'plant') {
         this.armL.rotation.x = 0.05;
         this.armR.rotation.x = 0.28 + Math.sin(elapsedSec * 2.4) * 0.1;
@@ -2044,17 +2490,169 @@ export class RoomScene3D {
         this.legRPivot.rotation.x = -Math.sin(elapsedSec * 2.2) * 0.12;
       } else {
         // Window gazing
-        this.armL.rotation.x = 0.08;
-        this.armR.rotation.x = 0.08;
+        this.armL.rotation.x = 0.1 + Math.sin(elapsedSec * 1.5) * 0.05;
+        this.armR.rotation.x = 0.1 + Math.cos(elapsedSec * 1.5) * 0.05;
       }
 
       if (this.audioPlaying) {
         this.avatarHead.rotation.x = Math.sin(elapsedSec * 4.2) * 0.06;
         this.avatarHead.rotation.z = Math.cos(elapsedSec * 2.1) * 0.03;
+      } else if (!this.isFocusing) {
+        this.avatarHead.rotation.set(
+          Math.sin(elapsedSec * 1.1) * 0.05,
+          Math.sin(elapsedSec * 0.7) * 0.22,
+          0
+        );
       } else {
         this.avatarHead.rotation.set(0, 0, 0);
       }
       this.avatarUpper.position.y = 0.16 + Math.sin(elapsedSec * 1.8) * 0.008;
+    }
+
+    for (const g of this.guestAvatars) {
+      const rig = g.rig;
+      if (g.walking && g.walkQueue.length > 0) {
+        const target = g.walkQueue[0];
+        const dx = target.x - rig.group.position.x;
+        const dy = target.y - rig.group.position.y;
+        const dz = target.z - rig.group.position.z;
+        const horizDist = Math.hypot(dx, dz);
+        const totalDist = Math.hypot(dx, dy, dz);
+
+        if (totalDist < 0.05) {
+          rig.group.position.set(target.x, target.y, target.z);
+          g.walkQueue.shift();
+          if (g.walkQueue.length === 0) {
+            this.applyGuestStationPose(g, g.station);
+          }
+        } else {
+          const step = Math.min(totalDist, 1.75 * dt);
+          let moveX = dx / totalDist;
+          const moveY = dy / totalDist;
+          let moveZ = dz / totalDist;
+          if (horizDist > 0.01) {
+            const steered = this.computeAvoidedDirection(
+              rig.group.position.x,
+              rig.group.position.z,
+              dx / horizDist,
+              dz / horizDist,
+              target.x,
+              target.z
+            );
+            const horizRatio = horizDist / totalDist;
+            moveX = steered.x * horizRatio;
+            moveZ = steered.z * horizRatio;
+          }
+          rig.group.position.x += moveX * step;
+          rig.group.position.y += moveY * step;
+          rig.group.position.z += moveZ * step;
+          if (horizDist > 0.01) {
+            const desiredYaw = Math.atan2(-moveX, -moveZ);
+            rig.group.rotation.y += normalizeAngleDiff(desiredYaw, rig.group.rotation.y) * Math.min(1, dt * 10);
+          }
+          g.walkCycle += dt * 10.5;
+          const swing = Math.sin(g.walkCycle);
+          rig.legLPivot.rotation.x = swing * 0.48;
+          rig.legRPivot.rotation.x = -swing * 0.48;
+          rig.armL.rotation.x = -swing * 0.35;
+          rig.armR.rotation.x = swing * 0.35;
+          rig.upper.position.y = 0.16 + Math.abs(swing) * 0.045;
+          rig.head.rotation.set(0, 0, 0);
+        }
+        continue;
+      }
+
+      if (this.isFocusing) {
+        const focusIsLaptop = g.station.focusProp === 'laptop';
+        rig.laptop.visible = focusIsLaptop;
+        rig.book.visible = !focusIsLaptop;
+        if (focusIsLaptop) {
+          rig.armL.rotation.x = 0.25 + Math.sin(elapsedSec * 10.5 + g.phase) * 0.08;
+          rig.armR.rotation.x = 0.25 + Math.cos(elapsedSec * 11.2 + g.phase) * 0.08;
+        } else {
+          rig.armL.rotation.x = 0.16 + Math.sin(elapsedSec * 3.4 + g.phase) * 0.05;
+          rig.armR.rotation.x = 0.16 + Math.cos(elapsedSec * 3.6 + g.phase) * 0.05;
+        }
+        rig.legLPivot.rotation.x = 0;
+        rig.legRPivot.rotation.x = 0;
+        rig.upper.position.y = 0.16 + Math.sin(elapsedSec * 1.8 + g.phase) * 0.008;
+        if (this.audioPlaying) {
+          rig.head.rotation.x = Math.sin(elapsedSec * 4.2 + g.phase) * 0.06;
+          rig.head.rotation.z = Math.cos(elapsedSec * 2.1 + g.phase) * 0.03;
+          rig.head.rotation.y = 0;
+        } else {
+          rig.head.rotation.set(0, 0, 0);
+        }
+        continue;
+      }
+
+      // Idle / break: close laptop; only run local random timers in solo/non-study mode
+      rig.laptop.visible = false;
+      if (!this.studyRoomMode) {
+        g.idleTimer -= dt;
+        if (g.idleTimer <= 0) {
+          g.idleTimer = 10 + Math.random() * 10;
+          const occupied = this.getOccupiedStudyGroups(g.userId);
+          const candidates = STUDY_GUEST_STATIONS.filter(
+            (st) => st.id !== g.stationId && !occupied.has(st.id) && !occupied.has(st.groupKey)
+          );
+          if (candidates.length > 0 && !this.reducedMotion) {
+            const nextSt = candidates[Math.floor(Math.random() * candidates.length)];
+            this.startGuestWalkTo(g, nextSt);
+            continue;
+          }
+        }
+
+        g.gestureTimer -= dt;
+        if (g.gestureTimer <= 0) {
+          const gesturePool = ['stretch', 'wave', 'read', 'relax'].filter((k) => k !== g.gesture);
+          g.gesture = gesturePool[Math.floor(Math.random() * gesturePool.length)] || 'relax';
+          g.gestureTimer = 4.5 + Math.random() * 4.0;
+        }
+      }
+
+      if (g.gesture === 'stretch') {
+        rig.book.visible = false;
+        const lift = 2.2 + Math.sin(elapsedSec * 1.8 + g.phase) * 0.25;
+        rig.armL.rotation.x = lift;
+        rig.armR.rotation.x = lift;
+        rig.upper.position.y = 0.16 + Math.abs(Math.sin(elapsedSec * 1.8 + g.phase)) * 0.02;
+      } else if (g.gesture === 'wave') {
+        rig.book.visible = false;
+        rig.armL.rotation.x = 0.1;
+        rig.armR.rotation.x = 1.9 + Math.sin(elapsedSec * 6.0 + g.phase) * 0.35;
+        rig.upper.position.y = 0.16 + Math.sin(elapsedSec * 2.4 + g.phase) * 0.012;
+      } else if (g.gesture === 'read') {
+        rig.book.visible = true;
+        rig.armL.rotation.x = 0.16 + Math.sin(elapsedSec * 2.0 + g.phase) * 0.05;
+        rig.armR.rotation.x = 0.16 + Math.cos(elapsedSec * 2.2 + g.phase) * 0.06;
+        rig.upper.position.y = 0.16 + Math.sin(elapsedSec * 1.8 + g.phase) * 0.008;
+      } else {
+        rig.book.visible = false;
+        rig.armL.rotation.x = 0.12 + Math.sin(elapsedSec * 1.9 + g.phase) * 0.1;
+        rig.armR.rotation.x = 0.12 - Math.sin(elapsedSec * 1.9 + g.phase) * 0.1;
+        rig.upper.position.y = 0.16 + Math.sin(elapsedSec * 2.0 + g.phase) * 0.012;
+      }
+
+      if (g.station.seated) {
+        rig.legLPivot.rotation.x = Math.sin(elapsedSec * 2.2 + g.phase) * 0.14;
+        rig.legRPivot.rotation.x = -Math.sin(elapsedSec * 2.2 + g.phase) * 0.14;
+      } else {
+        rig.legLPivot.rotation.x = 0;
+        rig.legRPivot.rotation.x = 0;
+      }
+
+      if (this.audioPlaying) {
+        rig.head.rotation.x = Math.sin(elapsedSec * 4.2 + g.phase) * 0.06;
+        rig.head.rotation.z = Math.cos(elapsedSec * 2.1 + g.phase) * 0.03;
+        rig.head.rotation.y = Math.sin(elapsedSec * 0.9 + g.phase) * 0.16;
+      } else {
+        rig.head.rotation.set(
+          Math.sin(elapsedSec * 1.3 + g.phase) * 0.06,
+          Math.sin(elapsedSec * 0.9 + g.phase) * 0.28,
+          0
+        );
+      }
     }
 
     this.steamCubes.forEach((cube, idx) => {

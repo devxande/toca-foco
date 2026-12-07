@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+  buildWsUrl,
+  apiUpdatePresence,
+  apiGetRoom,
+  apiGetRoomTicket,
+  apiGetFriendRequests,
+  apiAcceptFriendRequest,
+  apiDeleteMe,
+  StudyRoomClient,
+} from '../src/social.js';
+import { PT_BR } from '../src/locales/pt-BR.js';
+import { EN } from '../src/locales/en.js';
+import { PomodoroTimer } from '../src/pomodoro.js';
+import { computeStatsSummary, buildHeatmapGrid } from '../src/stats.js';
+import { parseMediaEmbedUrl } from '../src/embed.js';
+import { resolveSeason, mapWmoToCondition } from '../src/weather.js';
+import { computeStudyRoomChoreography, GUEST_STATION_META } from '../src/study-sync.js';
+
+const require = createRequire(import.meta.url);
+const storage = require('../src/storage.js');
+
+test('locales PT-BR and EN have identical keys', () => {
+  const ptKeys = Object.keys(PT_BR).sort();
+  const enKeys = Object.keys(EN).sort();
+  assert.deepEqual(ptKeys, enKeys);
+});
+
+test('social client builds WS URL with ticket, updates presence, handles friend requests & deleteMe', async () => {
+  const wsUrl = buildWsUrl('https://toca-foco-api.tocafoco.workers.dev/', 'sala-ab12', 'tick123');
+  assert.equal(wsUrl, 'wss://toca-foco-api.tocafoco.workers.dev/api/rooms/SALA-AB12/ws?ticket=tick123');
+
+  const calls = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ ok: true, isOnline: true, isFocusing: true, ticket: 't1' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    const pres = await apiUpdatePresence('https://api.test', 'jwt', { isFocusing: true, online: true });
+    assert.equal(pres.ok, true);
+    assert.equal(calls[0].url, 'https://api.test/api/me/presence');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { isFocusing: true, online: true });
+
+    const room = await apiGetRoom('https://api.test', 'jwt', 'sala-99zz');
+    assert.equal(room.ok, true);
+    assert.equal(calls[1].url, 'https://api.test/api/rooms/SALA-99ZZ');
+
+    const ticket = await apiGetRoomTicket('https://api.test', 'jwt', 'sala-99zz');
+    assert.equal(ticket.ok, true);
+    assert.equal(calls[2].url, 'https://api.test/api/rooms/SALA-99ZZ/ticket');
+    assert.equal(calls[2].init.method, 'POST');
+
+    await apiGetFriendRequests('https://api.test', 'jwt');
+    assert.equal(calls[3].url, 'https://api.test/api/friends/requests');
+
+    await apiAcceptFriendRequest('https://api.test', 'jwt', 'u-1');
+    assert.equal(calls[4].url, 'https://api.test/api/friends/requests/u-1/accept');
+    assert.equal(calls[4].init.method, 'POST');
+
+    await apiDeleteMe('https://api.test', 'jwt', 'password123');
+    assert.equal(calls[5].url, 'https://api.test/api/me');
+    assert.equal(calls[5].init.method, 'DELETE');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  let receivedPresence = null;
+  const client = new StudyRoomClient({
+    onPresence: (members, host) => {
+      receivedPresence = { members, host };
+    },
+  });
+  client.handleIncoming(JSON.stringify({
+    type: 'presence',
+    host: { userId: 'h1', nickname: 'Host' },
+    members: [{ userId: 'h1', nickname: 'Host', isHost: true }],
+  }));
+  assert.equal(receivedPresence.host.userId, 'h1');
+  assert.equal(receivedPresence.members[0].isHost, true);
+});
+
+test('storage, stats, pomodoro, embed, and weather core modules behave properly', () => {
+  const def = storage.createDefaultState();
+  assert.equal(def.schemaVersion, storage.SCHEMA_VERSION);
+  const sessionRes = storage.recordFocusSession(def, { minutes: 25, completed: true, task: 'Estudo' });
+  assert.equal(sessionRes.credited, true);
+  assert.equal(sessionRes.coinsEarned, 25);
+
+  const summary = computeStatsSummary(def.sessions);
+  assert.equal(summary.totalMinutes, 25);
+  assert.equal(buildHeatmapGrid(def.sessions).length, 84);
+
+  const timer = new PomodoroTimer({ config: { focusMin: 25, shortBreakMin: 5, longBreakMin: 15 } });
+  assert.equal(timer.getState().targetEndMs, 0);
+  timer.start(1000);
+  assert.equal(timer.getState().isFocusing, true);
+  assert.equal(timer.getState().targetEndMs, 1000 + 25 * 60 * 1000);
+  timer.pause(6000);
+  assert.equal(timer.getState().isFocusing, false);
+  assert.equal(timer.getState().targetEndMs, 0);
+
+  const yt = parseMediaEmbedUrl('https://www.youtube.com/watch?v=jfKfPfyJRdk');
+  assert.equal(yt.ok, true);
+  assert.equal(yt.provider, 'youtube');
+
+  assert.equal(mapWmoToCondition(63), 'rain');
+  assert.equal(resolveSeason(new Date('2026-07-01T12:00:00Z'), -23.5), 'winter');
+});
+
+test('gentle streak skips configured restDays and historical vacationRanges without breaking', () => {
+  // 2026-12-06 is Sunday (0). 2026-12-05 is Saturday (6).
+  // Focused on Fri 2026-12-04, Mon..Wed 2026-11-30..2026-12-02, with Thu 2026-12-03 in vacationRanges.
+  const sessions = [
+    { date: '2026-11-28', minutes: 25, completed: true }, // older Saturday (before missed Friday 2026-11-27? Wait: gap on 2026-11-29 is Sun rest)
+    { date: '2026-11-30', minutes: 25, completed: true }, // Mon
+    { date: '2026-12-01', minutes: 25, completed: true }, // Tue
+    { date: '2026-12-02', minutes: 25, completed: true }, // Wed
+    { date: '2026-12-04', minutes: 25, completed: true }, // Fri
+  ];
+  // Without restDays/vacationRanges: Sun & Sat empty -> streak 0
+  assert.equal(computeStatsSummary(sessions, '2026-12-06').currentStreak, 0);
+
+  // With restDays=[0,6] and vacationRanges covering Thu 2026-12-03:
+  // Fri (1) + Wed (2) + Tue (3) + Mon (4) + Sat(11-28) (5) = 5 focused days across rest + vacation!
+  const gentle = computeStatsSummary(sessions, '2026-12-06', {
+    restDays: [0, 6],
+    vacationRanges: [{ from: '2026-12-03', to: '2026-12-03' }],
+  });
+  assert.equal(gentle.currentStreak, 5);
+
+  // Missing a regular workday (2026-12-03 NOT on vacation) breaks streak after Fri 2026-12-04
+  const broken = computeStatsSummary(sessions, '2026-12-06', {
+    restDays: [0, 6],
+    vacationRanges: [],
+  });
+  assert.equal(broken.currentStreak, 1);
+
+  // Empty sessions always 0
+  assert.equal(computeStatsSummary([], '2026-12-06', { restDays: [0, 6], vacationRanges: [{ from: '2026-12-01', to: null }] }).currentStreak, 0);
+
+  // updateVacationRanges tracks toggle on/off and deepMergeDefaults preserves ranges
+  let ranges = storage.updateVacationRanges([], false, true, '2026-12-03');
+  assert.deepEqual(ranges, [{ from: '2026-12-03', to: null }]);
+  ranges = storage.updateVacationRanges(ranges, true, false, '2026-12-05');
+  assert.deepEqual(ranges, [{ from: '2026-12-03', to: '2026-12-05' }]);
+
+  const merged = storage.deepMergeDefaults({
+    settings: { vacationMode: true, vacationRanges: ranges },
+  });
+  assert.equal(merged.settings.vacationRanges.length, 2);
+  assert.equal(merged.settings.vacationRanges[1].to, null);
+});
+
+test('computeStudyRoomChoreography is deterministic regardless of guest order and avoids collisions', () => {
+  const c1 = computeStudyRoomChoreography({
+    roomCode: 'SALA-TEST1234',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: ['user-b', 'user-a', 'user-c'],
+    isFocusing: false,
+  });
+  const c2 = computeStudyRoomChoreography({
+    roomCode: 'sala-test1234',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: ['user-c', 'user-a', 'user-b'],
+    isFocusing: false,
+  });
+  assert.deepEqual(c1, c2);
+
+  // Host and guests must not collide on groupKey
+  const usedGroups = new Set([c1.host.stationKey]);
+  for (const uid of ['user-a', 'user-b', 'user-c']) {
+    const meta = GUEST_STATION_META.find((s) => s.id === c1.guests[uid].stationId);
+    assert.ok(meta, 'valid guest station id');
+    assert.equal(usedGroups.has(meta.groupKey), false, `collision on group ${meta.groupKey}`);
+    usedGroups.add(meta.groupKey);
+  }
+
+  // Focusing places host at desk and guests at deterministic focus stations
+  const focus = computeStudyRoomChoreography({
+    roomCode: 'SALA-TEST1234',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: ['user-b', 'user-a'],
+    isFocusing: true,
+  });
+  assert.equal(focus.host.stationKey, 'desk');
+  assert.equal(focus.guests['user-a'].gesture, 'focus');
+  assert.equal(focus.guests['user-b'].gesture, 'focus');
+});
+
+test('1h focus milestone grants +50 bonus coins once across 60 accumulated minutes', () => {
+  const st = storage.createDefaultState();
+  const r1 = storage.recordFocusSession(st, { minutes: 25, completed: true, task: 'One' });
+  assert.equal(r1.firstHourUnlocked, false);
+  assert.equal(st.economy.coins, 25);
+
+  const r2 = storage.recordFocusSession(st, { minutes: 35, completed: true, task: 'Two' });
+  assert.equal(r2.firstHourUnlocked, true);
+  assert.equal(st.economy.milestones.firstHourClaimed, true);
+  assert.equal(st.economy.coins, 25 + 35 + 50);
+
+  const r3 = storage.recordFocusSession(st, { minutes: 25, completed: true, task: 'Three' });
+  assert.equal(r3.firstHourUnlocked, false);
+  assert.equal(st.economy.coins, 25 + 35 + 50 + 25);
+});

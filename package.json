@@ -7,6 +7,8 @@
   "author": "Toca Foco",
   "scripts": {
     "start": "electron .",
+    "test": "node --test tests/server-social.test.mjs tests/room-core.test.mjs tests/client-social-and-core.test.mjs",
+    "check:signing": "node scripts/release-sign-check.mjs",
     "icon": "node scripts/generate-icon.mjs",
     "dist:win": "electron-builder --win",
     "dist:win:publish": "electron-builder --win --publish always"
@@ -43,7 +45,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "SEU_USUARIO_GITHUB",
+        "owner": "DevXande",
         "repo": "toca-foco"
       }
     ],

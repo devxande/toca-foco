@@ -73,6 +73,7 @@ function createDefaultState() {
       pinned: true,
       autoStart: true,
       vacationMode: false,
+      vacationRanges: [],
       restDays: [0, 6],
       focusMin: 25,
       shortBreakMin: 5,
@@ -83,6 +84,8 @@ function createDefaultState() {
       reducedMotion: false,
       fontScale: 'normal',
       highContrast: false,
+      onboardingDone: false,
+      blockedUsers: [],
       windowPos: null,
       weather: {
         mode: 'manual',
@@ -112,6 +115,9 @@ function createDefaultState() {
       totalFocusMinutes: 0,
       completedSessions: 0,
       partialSessions: 0,
+      milestones: {
+        firstHourClaimed: false,
+      },
     },
     companions: {
       cat: { stage: 1, xp: 0, mood: 'happy' },
@@ -181,11 +187,48 @@ function deepMergeDefaults(saved) {
     ? Array.from(new Set(merged.settings.restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)))
     : [0, 6];
 
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const rawRanges = Array.isArray(merged.settings.vacationRanges) ? merged.settings.vacationRanges : [];
+  merged.settings.vacationRanges = rawRanges
+    .filter((r) => r && typeof r.from === 'string' && dateRe.test(r.from) && (r.to === null || (typeof r.to === 'string' && dateRe.test(r.to))))
+    .map((r) => ({ from: r.from, to: r.to === null ? null : r.to }))
+    .slice(-100);
+  if (merged.settings.vacationMode && !merged.settings.vacationRanges.some((r) => r.to === null)) {
+    merged.settings.vacationRanges.push({ from: toLocalDateStr(new Date()), to: null });
+  }
+
   merged.settings.reducedMotion = Boolean(merged.settings.reducedMotion);
   merged.settings.fontScale = ['normal', 'large', 'xlarge'].includes(merged.settings.fontScale)
     ? merged.settings.fontScale
     : 'normal';
   merged.settings.highContrast = Boolean(merged.settings.highContrast);
+  if (saved.settings && saved.settings.onboardingDone !== undefined) {
+    merged.settings.onboardingDone = Boolean(saved.settings.onboardingDone);
+  } else {
+    const hasPriorActivity =
+      Number(merged.economy?.totalFocusMinutes || 0) > 0 ||
+      (Array.isArray(saved.sessions) && saved.sessions.length > 0);
+    merged.settings.onboardingDone = hasPriorActivity;
+  }
+  const rawBlocked = Array.isArray(saved.settings?.blockedUsers) ? saved.settings.blockedUsers : [];
+  const seenBlocked = new Set();
+  merged.settings.blockedUsers = rawBlocked
+    .filter((b) => b && typeof b.userId === 'string' && b.userId.trim())
+    .map((b) => ({
+      userId: b.userId.trim().slice(0, 64),
+      nickname: typeof b.nickname === 'string' && b.nickname.trim() ? b.nickname.trim().slice(0, 24) : 'Usuário',
+      blockedAt: typeof b.blockedAt === 'string' ? b.blockedAt.slice(0, 40) : '',
+    }))
+    .filter((b) => {
+      if (seenBlocked.has(b.userId)) return false;
+      seenBlocked.add(b.userId);
+      return true;
+    })
+    .slice(0, 100);
+  if (!isPlainObject(merged.economy.milestones)) {
+    merged.economy.milestones = { firstHourClaimed: false };
+  }
+  merged.economy.milestones.firstHourClaimed = Boolean(merged.economy.milestones.firstHourClaimed);
   merged.settings.audio.musicSource = merged.settings.audio.musicSource === 'embed' ? 'embed' : 'local';
   merged.settings.audio.embedUrl = typeof merged.settings.audio.embedUrl === 'string'
     ? merged.settings.audio.embedUrl.slice(0, 300)
@@ -355,6 +398,16 @@ function recordFocusSession(state, payload = {}) {
     dogUnlocked = true;
   }
 
+  let firstHourUnlocked = false;
+  if (!isPlainObject(state.economy.milestones)) {
+    state.economy.milestones = { firstHourClaimed: false };
+  }
+  if (!state.economy.milestones.firstHourClaimed && state.economy.totalFocusMinutes >= 60) {
+    state.economy.milestones.firstHourClaimed = true;
+    state.economy.coins += 50;
+    firstHourUnlocked = true;
+  }
+
   // Focusing always cheers up companions and waters the plant
   state.companions.cat.mood = 'happy';
   state.companions.plant.wilted = false;
@@ -411,6 +464,7 @@ function recordFocusSession(state, payload = {}) {
     xpGain,
     leveledUp,
     dogUnlocked,
+    firstHourUnlocked,
     entry,
   };
 }
@@ -696,6 +750,28 @@ function saveStateAtomic(filePath, state) {
   fs.renameSync(tmpPath, filePath);
 }
 
+function updateVacationRanges(ranges = [], prevEnabled = false, nextEnabled = false, todayDateStr = toLocalDateStr(new Date())) {
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const list = Array.isArray(ranges)
+    ? ranges
+        .filter((r) => r && typeof r.from === 'string' && dateRe.test(r.from))
+        .map((r) => ({ from: r.from, to: r.to && typeof r.to === 'string' && dateRe.test(r.to) ? r.to : null }))
+    : [];
+
+  if (!prevEnabled && nextEnabled) {
+    if (!list.some((r) => r.to === null)) {
+      list.push({ from: todayDateStr, to: null });
+    }
+  } else if (prevEnabled && !nextEnabled) {
+    for (const r of list) {
+      if (r.to === null) {
+        r.to = todayDateStr;
+      }
+    }
+  }
+  return list.slice(-100);
+}
+
 module.exports = {
   SCHEMA_VERSION,
   DOG_UNLOCK_MINUTES,
@@ -710,6 +786,7 @@ module.exports = {
   buyShopItem,
   equipShopItem,
   applyDevAction,
+  updateVacationRanges,
   loadState,
   saveStateAtomic,
 };

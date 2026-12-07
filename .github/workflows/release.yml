@@ -1,0 +1,89 @@
+name: Release (Windows)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build and publish Windows release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
+          AZURE_ACCOUNT_NAME: ${{ secrets.AZURE_ACCOUNT_NAME }}
+          AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+        run: |
+          $builderArgs = @('electron-builder', '--win', '--publish', 'always')
+
+          $hasPfx = -not [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)
+          $hasAzure = (
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_TENANT_ID) -and
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_ENDPOINT) -and
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_ACCOUNT_NAME) -and
+            -not [string]::IsNullOrWhiteSpace($env:AZURE_CERT_PROFILE)
+          )
+
+          if ($hasPfx) {
+            Write-Host "Signing mode: Mode A (Authenticode .pfx)"
+            Remove-Item Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE -ErrorAction SilentlyContinue
+            $builderArgs += '-c.win.verifyUpdateCodeSignature=true'
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Release Signing: Mode A (Authenticode .pfx)`n- Update signature verification enabled (`verifyUpdateCodeSignature=true`)."
+          }
+          elseif ($hasAzure) {
+            Write-Host "Signing mode: Mode B (Azure Trusted Signing)"
+            Remove-Item Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+            $builderArgs += @(
+              "-c.win.azureSignOptions.endpoint=$($env:AZURE_ENDPOINT)",
+              "-c.win.azureSignOptions.certificateProfileName=$($env:AZURE_CERT_PROFILE)",
+              "-c.win.azureSignOptions.codeSigningAccountName=$($env:AZURE_ACCOUNT_NAME)",
+              '-c.win.verifyUpdateCodeSignature=true'
+            )
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Release Signing: Mode B (Azure Trusted Signing)`n- Update signature verification enabled (`verifyUpdateCodeSignature=true`)."
+          }
+          else {
+            Write-Host "::warning::No Windows code signing secrets configured. Publishing unsigned beta build."
+            Remove-Item Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD, Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE -ErrorAction SilentlyContinue
+            $builderArgs += '-c.win.verifyUpdateCodeSignature=false'
+            $summary = @(
+              '### :warning: Unsigned Beta Build (Mode C)'
+              ''
+              'This Windows release was built **without code signing** (`verifyUpdateCodeSignature=false`) because neither `WIN_CSC_LINK` nor Azure Trusted Signing secrets are configured.'
+              ''
+              '- Users installing on Windows may see a **Windows SmartScreen** warning until signing secrets (`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` or `AZURE_*`) are added to the repository secrets.'
+            ) -join "`n"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
+          }
+
+          npx @builderArgs
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }

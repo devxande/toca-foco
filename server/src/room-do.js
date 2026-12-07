@@ -1,6 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { StudyRoomCore } from './room-core.js';
 
+function decodeHeader(raw, fallback = '') {
+  if (!raw) return fallback;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw || fallback;
+  }
+}
+
 export class StudyRoomDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -19,6 +28,7 @@ export class StudyRoomDO extends DurableObject {
     const upgradeHeader = request.headers.get('Upgrade') || '';
     if (upgradeHeader.toLowerCase() !== 'websocket') {
       return Response.json({
+        host: this.core.getHost(),
         pomo: this.core.getPomoState(),
         members: this.core.getMembers(),
       });
@@ -29,9 +39,21 @@ export class StudyRoomDO extends DurableObject {
 
     const member = {
       userId: request.headers.get('X-User-Id') || crypto.randomUUID(),
-      nickname: request.headers.get('X-User-Nickname') || 'Visitante',
+      nickname: decodeHeader(request.headers.get('X-User-Nickname'), 'Visitante'),
       friendCode: request.headers.get('X-User-FriendCode') || '',
     };
+
+    const hostId = request.headers.get('X-Room-Host-Id');
+    if (hostId) {
+      this.core.setHost(
+        {
+          userId: hostId,
+          nickname: decodeHeader(request.headers.get('X-Room-Host-Nickname'), 'Host'),
+          friendCode: request.headers.get('X-Room-Host-FriendCode') || '',
+        },
+        { overwrite: true }
+      );
+    }
 
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(member);
@@ -44,7 +66,7 @@ export class StudyRoomDO extends DurableObject {
 
   async webSocketMessage(ws, message) {
     const member = ws.deserializeAttachment();
-    await this.core.handleMessage(member, message);
+    await this.core.handleMessage(member, message, Date.now(), ws);
   }
 
   async webSocketClose(ws) {
@@ -53,7 +75,7 @@ export class StudyRoomDO extends DurableObject {
     } catch {
       // Ignore already-closed socket
     }
-    this.core.broadcastPresence();
+    this.core.broadcastPresence(ws);
   }
 
   async webSocketError(ws) {
@@ -62,7 +84,7 @@ export class StudyRoomDO extends DurableObject {
     } catch {
       // Ignore already-closed socket
     }
-    this.core.broadcastPresence();
+    this.core.broadcastPresence(ws);
   }
 
   async alarm() {

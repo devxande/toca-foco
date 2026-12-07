@@ -1,6 +1,7 @@
 // Pure stateful engine for synchronized Pomodoro + WebSocket chat inside a StudyRoom Durable Object
 
 const MAX_CHAT_HISTORY = 80;
+const CHAT_RATE_LIMIT_MS = 1000;
 
 export class StudyRoomCore {
   constructor({ sql, getSockets, setAlarm, deleteAlarm }) {
@@ -8,6 +9,7 @@ export class StudyRoomCore {
     this.getSockets = getSockets;
     this.setAlarm = setAlarm;
     this.deleteAlarm = deleteAlarm;
+    this.lastChatByUser = new Map();
 
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS room_state (
@@ -18,9 +20,25 @@ export class StudyRoomCore {
         target_end_ms INTEGER NOT NULL,
         focus_min INTEGER NOT NULL,
         break_min INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        host_user_id TEXT NOT NULL DEFAULT '',
+        host_nickname TEXT NOT NULL DEFAULT '',
+        host_friend_code TEXT NOT NULL DEFAULT ''
       )
     `);
+
+    const cols = new Set(
+      this.sql.exec('PRAGMA table_info(room_state)').toArray().map((c) => c.name)
+    );
+    if (!cols.has('host_user_id')) {
+      this.sql.exec("ALTER TABLE room_state ADD COLUMN host_user_id TEXT NOT NULL DEFAULT ''");
+    }
+    if (!cols.has('host_nickname')) {
+      this.sql.exec("ALTER TABLE room_state ADD COLUMN host_nickname TEXT NOT NULL DEFAULT ''");
+    }
+    if (!cols.has('host_friend_code')) {
+      this.sql.exec("ALTER TABLE room_state ADD COLUMN host_friend_code TEXT NOT NULL DEFAULT ''");
+    }
 
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS room_messages (
@@ -30,9 +48,17 @@ export class StudyRoomCore {
         friend_code TEXT NOT NULL,
         text TEXT NOT NULL,
         kind TEXT NOT NULL DEFAULT 'chat',
+        system_key TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL
       )
     `);
+
+    const msgCols = new Set(
+      this.sql.exec('PRAGMA table_info(room_messages)').toArray().map((c) => c.name)
+    );
+    if (!msgCols.has('system_key')) {
+      this.sql.exec("ALTER TABLE room_messages ADD COLUMN system_key TEXT NOT NULL DEFAULT ''");
+    }
 
     const existing = this.sql.exec('SELECT id FROM room_state WHERE id = 1').toArray();
     if (existing.length === 0) {
@@ -79,7 +105,7 @@ export class StudyRoomCore {
 
   getMessages() {
     const rows = this.sql.exec(
-      `SELECT id, user_id, nickname, friend_code, text, kind, created_at
+      `SELECT id, user_id, nickname, friend_code, text, kind, system_key, created_at
        FROM room_messages
        ORDER BY id DESC
        LIMIT ?`,
@@ -92,14 +118,42 @@ export class StudyRoomCore {
       friendCode: r.friend_code,
       text: r.text,
       kind: r.kind || 'chat',
+      systemKey: r.system_key || '',
       createdAt: r.created_at,
     }));
   }
 
-  getMembers() {
+  getHost() {
+    const row = this.readRow();
+    if (!row.host_user_id) return null;
+    return {
+      userId: row.host_user_id,
+      nickname: row.host_nickname || 'Host',
+      friendCode: row.host_friend_code || '',
+    };
+  }
+
+  setHost({ userId, nickname, friendCode = '' } = {}, { overwrite = false } = {}) {
+    if (!userId) return this.getHost();
+    const row = this.readRow();
+    if (overwrite || !row.host_user_id) {
+      this.sql.exec(
+        'UPDATE room_state SET host_user_id = ?, host_nickname = ?, host_friend_code = ? WHERE id = 1',
+        String(userId),
+        String(nickname || 'Host'),
+        String(friendCode || '')
+      );
+    }
+    return this.getHost();
+  }
+
+  getMembers(excludeSocket = null) {
     const sockets = this.getSockets() || [];
+    const host = this.getHost();
     const byId = new Map();
     for (const sock of sockets) {
+      if (sock === excludeSocket) continue;
+      if (typeof sock.readyState === 'number' && sock.readyState !== 1) continue;
       const meta = typeof sock.deserializeAttachment === 'function'
         ? sock.deserializeAttachment()
         : sock.attachment;
@@ -108,22 +162,26 @@ export class StudyRoomCore {
           userId: meta.userId,
           nickname: meta.nickname || 'Visitante',
           friendCode: meta.friendCode || '',
+          isHost: Boolean(host && host.userId === meta.userId),
         });
       }
     }
-    return Array.from(byId.values());
+    const members = Array.from(byId.values());
+    members.sort((a, b) => (a.isHost === b.isHost ? 0 : (a.isHost ? -1 : 1)));
+    return members;
   }
 
-  insertMessage({ userId, nickname, friendCode = '', text, kind = 'chat', createdAt = Date.now() }) {
+  insertMessage({ userId, nickname, friendCode = '', text, kind = 'chat', systemKey = '', createdAt = Date.now() }) {
     const inserted = this.sql.exec(
-      `INSERT INTO room_messages (user_id, nickname, friend_code, text, kind, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       RETURNING id, user_id, nickname, friend_code, text, kind, created_at`,
+      `INSERT INTO room_messages (user_id, nickname, friend_code, text, kind, system_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       RETURNING id, user_id, nickname, friend_code, text, kind, system_key, created_at`,
       userId,
       nickname,
       friendCode,
       text,
       kind,
+      systemKey,
       createdAt
     ).toArray();
 
@@ -143,13 +201,16 @@ export class StudyRoomCore {
       friendCode: r.friend_code,
       text: r.text,
       kind: r.kind,
+      systemKey: r.system_key || '',
       createdAt: r.created_at,
     };
   }
 
-  broadcast(payload) {
+  broadcast(payload, excludeSocket = null) {
     const encoded = JSON.stringify(payload);
     for (const sock of this.getSockets() || []) {
+      if (sock === excludeSocket) continue;
+      if (typeof sock.readyState === 'number' && sock.readyState !== 1) continue;
       try {
         sock.send(encoded);
       } catch {
@@ -161,6 +222,7 @@ export class StudyRoomCore {
   buildSnapshot(nowMs = Date.now(), extra = {}) {
     return {
       type: 'room_state',
+      host: this.getHost(),
       pomo: this.getPomoState(nowMs),
       members: this.getMembers(),
       messages: this.getMessages(),
@@ -176,14 +238,24 @@ export class StudyRoomCore {
     }
   }
 
-  broadcastPresence() {
+  broadcastPresence(excludeSocket = null, nowMs = Date.now()) {
     this.broadcast({
       type: 'presence',
-      members: this.getMembers(),
-    });
+      host: this.getHost(),
+      members: this.getMembers(excludeSocket),
+      serverNowMs: nowMs,
+    }, excludeSocket);
   }
 
-  async handleMessage(member, rawData, nowMs = Date.now()) {
+  canControlPomodoro(userId) {
+    const host = this.getHost();
+    if (!host || !host.userId) return true;
+    const hostConnected = this.getMembers().some((m) => m.userId === host.userId);
+    if (!hostConnected) return true;
+    return host.userId === userId;
+  }
+
+  async handleMessage(member, rawData, nowMs = Date.now(), ws = null) {
     let msg;
     try {
       const str = typeof rawData === 'string' ? rawData : new TextDecoder().decode(rawData);
@@ -201,6 +273,7 @@ export class StudyRoomCore {
 
     switch (msg.type) {
       case 'pomo:start': {
+        if (!this.canControlPomodoro(actor.userId)) return;
         if (current.running) return;
         const nextRemaining = current.remainingSec > 0 ? current.remainingSec : phaseDurSec;
         const targetEndMs = nowMs + nextRemaining * 1000;
@@ -219,6 +292,7 @@ export class StudyRoomCore {
           friendCode: actor.friendCode,
           text: `${actor.nickname} iniciou o Pomodoro`,
           kind: 'system',
+          systemKey: 'roomSysStarted',
           createdAt: nowMs,
         });
         this.broadcast(this.buildSnapshot(nowMs));
@@ -226,6 +300,7 @@ export class StudyRoomCore {
       }
 
       case 'pomo:pause': {
+        if (!this.canControlPomodoro(actor.userId)) return;
         if (!current.running) return;
         const pausedRemaining = Math.max(0, current.remainingSec);
         this.sql.exec(
@@ -241,6 +316,7 @@ export class StudyRoomCore {
       }
 
       case 'pomo:reset': {
+        if (!this.canControlPomodoro(actor.userId)) return;
         this.sql.exec(
           `UPDATE room_state
            SET running = 0, remaining_sec = ?, target_end_ms = 0, updated_at = ?
@@ -254,6 +330,7 @@ export class StudyRoomCore {
       }
 
       case 'pomo:skip': {
+        if (!this.canControlPomodoro(actor.userId)) return;
         const nextPhase = current.phase === 'focus' ? 'shortBreak' : 'focus';
         const nextDur = (nextPhase === 'shortBreak' ? current.breakMin : current.focusMin) * 60;
         this.sql.exec(
@@ -270,6 +347,7 @@ export class StudyRoomCore {
       }
 
       case 'pomo:config': {
+        if (!this.canControlPomodoro(actor.userId)) return;
         const focusMin = Math.max(1, Math.min(120, Math.floor(Number(msg.focusMin) || current.focusMin)));
         const breakMin = Math.max(1, Math.min(60, Math.floor(Number(msg.breakMin) || current.breakMin)));
         const nextRem = current.running
@@ -291,6 +369,21 @@ export class StudyRoomCore {
       case 'chat': {
         const cleanText = String(msg.text || '').trim().slice(0, 240);
         if (!cleanText) return;
+        const sockMeta = ws && typeof ws.deserializeAttachment === 'function'
+          ? ws.deserializeAttachment()
+          : (ws && ws.attachment ? ws.attachment : null);
+        const lastChatAt = (sockMeta && Number(sockMeta.lastChatAt)) || this.lastChatByUser.get(actor.userId) || 0;
+        if (lastChatAt > 0 && (nowMs - lastChatAt) < CHAT_RATE_LIMIT_MS) {
+          return;
+        }
+        this.lastChatByUser.set(actor.userId, nowMs);
+        if (ws && typeof ws.serializeAttachment === 'function') {
+          try {
+            ws.serializeAttachment({ ...(sockMeta || actor), lastChatAt: nowMs });
+          } catch {
+            // Ignore attachment update errors on closing sockets
+          }
+        }
         const saved = this.insertMessage({
           userId: actor.userId,
           nickname: actor.nickname,
@@ -348,6 +441,7 @@ export class StudyRoomCore {
         ? 'Ciclo de foco concluído! Hora da pausa.'
         : 'Pausa concluída! Hora de voltar ao foco.',
       kind: 'system',
+      systemKey: completedPhase === 'focus' ? 'roomSysFocusDone' : 'roomSysBreakDone',
       createdAt: nowMs,
     });
 

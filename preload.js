@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('platform', {
   equipItem: (itemId) => ipcRenderer.invoke('shop:equip', itemId),
   devAction: (action) => ipcRenderer.invoke('dev:action', action),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   exportSave: () => ipcRenderer.invoke('state:export'),
   importSave: () => ipcRenderer.invoke('state:import'),
   getSpotifyStatus: () => ipcRenderer.invoke('spotify:status'),
@@ -35,8 +36,14 @@ contextBridge.exposeInMainWorld('platform', {
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
 
-  // Native Windows notifications
+  // Native Windows notifications & background Pomodoro timer
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
+  schedulePomoDue: (targetEndMs) => ipcRenderer.send('pomo:schedule', targetEndMs),
+  onPomoDue: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('pomo:due', listener);
+    return () => ipcRenderer.removeListener('pomo:due', listener);
+  },
 
   // Main -> renderer events
   onVisibilityChange: (cb) => {

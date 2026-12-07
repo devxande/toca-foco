@@ -1,103 +1,64 @@
-# Toca Foco — Relatório de Projeto para Validação
+# Toca Foco — Relatório Técnico e de Produto (`v0.1.0` · Pronto para Beta & Lançamento)
 
-> **Instrução para o revisor (Gemini):**
-> Você é um revisor sênior de produto e engenharia. Analise o projeto abaixo e responda:
-> 1. **Lacunas:** o que está faltando ou foi assumido sem decisão?
-> 2. **Riscos:** técnicos, legais (licenças de música/arte), de UX e de escopo.
-> 3. **Melhorias:** ideias que aumentem valor sem inflar o escopo do MVP.
-> 4. **Ordem das fases:** está correta? Algo deveria subir ou descer?
-> 5. **Contradições:** decisões que conflitam entre si.
-> Seja direto, priorize por impacto (alto/médio/baixo) e justifique cada ponto em 1–2 linhas.
+> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). O **Sprint 2 completo**, a **Landing Page no Cloudflare Pages** (`https://toca-foco.pages.dev`), a **sincronização determinística da Sala 3D** e a **infraestrutura de GitHub Releases/CI/CD + Assinatura Digital** estão concluídos e validados com **16 testes automatizados passando**.
 
 ---
 
 ## 1. Visão geral
 
-**Toca Foco** é um app desktop para Windows que combina um **quarto aconchegante em pixel art animado**, **música lo-fi** e **ferramentas de foco** (Pomodoro, estatísticas). O diferencial é um quarto **vivo**: reage ao horário, ao clima real e às estações, e evolui conforme o usuário se concentra (pets crescem, decoração é conquistada).
+- **Identidade:** 100% autoral (**Toca Foco**), voltado inicialmente a estudantes (vestibular/concurso) e trabalhadores remotos.
+- **Idiomas:** PT-BR e EN (paridade completa de chaves em [pt-BR.js](file:///e:/Projetos/Toca%20Foco/src/locales/pt-BR.js) e [en.js](file:///e:/Projetos/Toca%20Foco/src/locales/en.js)).
+- **Plataforma atual:** Windows (`nsis` + `portable` via `electron-builder`), com `electron-updater` conectado a `DevXande/toca-foco` e workflow GitHub Actions em [release.yml](file:///e:/Projetos/Toca%20Foco/.github/workflows/release.yml).
+- **Site oficial & LGPD:** [https://toca-foco.pages.dev](https://toca-foco.pages.dev) (`/privacy.html`, `/terms.html`), além de `/privacy` e `/terms` servidos diretamente pela API.
 
-- **Gênero de referência:** apps "cozy lo-fi room" (ambiente + música + produtividade). O projeto deve ter identidade própria — sem copiar nome, arte, música ou visual de produtos existentes.
-- **Objetivo:** uso pessoal inicialmente, mas com qualidade de produto (possível distribuição futura).
-- **Público-alvo:** estudantes (vestibular/concurso) e trabalhadores remotos brasileiros. O "cozy" é o gancho; o foco é a função.
-- **Idiomas:** PT-BR e EN.
-- **Plataforma:** apenas Windows por enquanto.
-- **Equipe:** o dono da ideia atua como orquestrador; toda a produção (código, arte, integração) é feita por IA (Claude).
+---
 
-## 2. Stack técnica
+## 2. Stack técnica atual
 
-| Item | Decisão | Motivo |
+| Camada | Tecnologia / Decisão | Detalhes principais |
 |---|---|---|
-| Framework desktop | **Electron** + HTML/CSS/JS | Node já instalado; Rust (exigido pelo Tauri) não está. Tamanho do .exe (~100 MB) irrelevante para uso pessoal. Migração para Tauri possível depois. |
-| Renderização | **Canvas 2D**, resolução lógica ~320×180, escalado com pixels nítidos | Estilo pixel art consistente e leve. |
-| Arte | **Pixel art desenhada em código** (sprites como mapas de pixels + paleta) | Custo zero, consistência, edição instantânea, 100% autoral. |
-| Persistência | **JSON local** (sem conta, sem servidor) até a fase social | Simplicidade e privacidade. |
-| Clima | **API Open-Meteo** (gratuita, sem chave), cidade digitada nas configurações | Sem coleta automática de localização. |
-| Áudio | `<audio>` / Web Audio API nativos | Sem dependências extras. |
+| Desktop | **Electron** (`main.js`, `preload.js`, `renderer.js`) | Janela sem moldura, sempre no topo, bandeja do sistema, atalhos globais (`Ctrl+Alt+P`, `Ctrl+Alt+R`), auto-start configurável, onboarding de 3 passos e agendamento de fim de ciclo do Pomodoro no processo principal (`pomo:schedule` + `powerMonitor` resume). |
+| Renderização 3D | **Three.js** (`src/scene3d.js`, `src/study-sync.js`, `src/textures3d.js`) | Diorama 3D isométrico com pós-processamento de contorno pixel-art `1px` (*sel-out* shader), modo Pixel `320×180` (12/24 fps) e HD, modo Reduzir Animações (`6 fps`), pausa automática ao ocultar a janela e coreografia determinística sincronizada na Sala de Estudo (`computeStudyRoomChoreography`). |
+| Persistência local | **JSON atômico** (`src/storage.js`) | Salvo em `userData\toca-foco-save.json` (com backup `.bak`). Inclui histórico de sessões, inventário, marco inicial de 1h (+50 moedas), lista de bloqueio local, companheiros e `vacationRanges`. |
+| Clima & Estações | **Open-Meteo** (`src/weather.js`) | Geocoding + clima ao vivo sem API key + cálculo astronômico por hemisfério. |
+| Áudio | **Web Audio API + Loopback HTTP** (`src/audio.js`, `src/embed.js`, `main.js`) | 10 faixas Lo-Fi locais CC0 + 5 canais ambientais com presets + player embutido YouTube/Spotify com login opcional do Spotify. |
+| Backend Social | **Cloudflare Workers + D1 + Durable Objects** (`server/`) | API REST (`router.js`, `auth.js`, `email.js`), banco D1 `toca-foco-db` (`0001` a `0004`, 8 tabelas, 119 kB) e WebSockets em tempo real via `StudyRoomDO` (`room-do.js`, `room-core.js`). Deploy ativo (`Version ID: e145b28d-6068-4b50-86b2-ede601dee80d`). |
+| Landing Page | **Cloudflare Pages** (`site/`) | Site responsivo estático com diorama interativo em Canvas + Web Audio Lo-Fi preview, seletor PT-BR/EN, leitura dinâmica do GitHub Releases e páginas `/privacy.html` e `/terms.html` em `https://toca-foco.pages.dev`. |
 
-**Alternativa de arte avaliada e adiada:** ferramenta *open-generative-ai* (app gerador de imagens por IA). Descartada no momento porque exige chave paga (Muapi.ai) ou GPU local com downloads de 6–7 GB, e não suporta pixel art/sprites com fundo transparente nativamente. Pode voltar numa fase de "upgrade visual".
+---
 
-## 3. Funcionalidades
+## 3. Funcionalidades implementadas e medições
 
-### 3.1 Quarto vivo
-- **Dia/noite** conforme o relógio do sistema (iluminação e janela mudam).
-- **Clima real:** chuva, nublado, sol, neve conforme a cidade configurada (Open-Meteo).
-- **Estações do ano:** a paisagem da janela e detalhes do quarto mudam.
+### 3.1 Quarto vivo, Onboarding & Companheiros
+- **Onboarding de 3 passos:** escolha de idioma, ritmo inicial + opt-in visível de *Iniciar com o Windows*, e barra do marco inicial de **1h de foco (+50 moedas bônus)**.
+- **Clima, estações & Pets sem punição:** gato e planta em 4 estágios; cachorro desbloqueável com **10h de foco**; sequência gentil respeitando `restDays` e `vacationRanges`.
 
-### 3.2 Avatar humano
-- **Pomodoro ativo:** sentado na mesa, estudando/trabalhando (body doubling — sensação de "alguém focando junto").
-- **Sem Pomodoro:** faz ações aleatórias pelo quarto (ler no puff, regar a planta, se espreguiçar, olhar pela janela, deitar na cama).
+### 3.2 Social & Sala de Estudo 3D Sincronizada
+- **Presença em tempo real corrigida:** desconexão/erro no `StudyRoomDO` remove imediatamente o socket encerrado do broadcast (`broadcastPresence(ws)`), e `setGuestAvatars` preserva rigs existentes sem resetar posições.
+- **Coreografia sincronizada sem teleporte:** `computeStudyRoomChoreography()` em [study-sync.js](file:///e:/Projetos/Toca%20Foco/src/study-sync.js) usa código da sala + janela de tempo sincronizada (`serverNowMs`) e `guestIds` ordenados para mover Host e convidados em uníssono entre clientes, caminhando suavemente para a mesa/estações de foco quando o Pomodoro inicia.
+- **Ciclo de conta & Segurança:**
+  - Amizade em 2 passos (`friend_requests` + `DB.batch()`), visitas restritas a amigos aceitos e códigos de sala `SALA-XXXXXXXX`.
+  - Tickets curtos WebSocket (`aud: 'ws'`, 60s), rate limiting no D1 (`rate_limits`), `DELETE /api/me` e **recuperação de senha por e-mail** (`/api/auth/forgot-password` + `/api/auth/reset-password` via Resend ou Cloudflare Email Service).
+  - **Moderação no chat:** denunciar (`POST /api/reports` → tabela `chat_reports`) e bloquear/desbloquear usuários localmente.
 
-### 3.3 Pets e planta
-- **Início:** gato + planta. **Cachorro** é desbloqueado com **10h de foco acumulado**.
-- Pets fazem apenas **ações aleatórias** (dormir, andar, brincar) — independentes do Pomodoro.
-- **Crescimento em 4 estágios** (ex.: filhote → jovem → adulto → "gordinho feliz"), alimentado por sessões de foco concluídas.
-- **Sem uso por dias:** pet fica entediado/triste, planta murcha. **Nunca morrem, nada é perdido** — motivação sem punição.
+### 3.3 Medições observadas (Workers / PBKDF2 / D1)
+- **PBKDF2 (100.000 iterações WebCrypto):** `19,29–29,08 ms` em Node WebCrypto local (`auth_timing` instrumentado em `/api/auth/register` e `/api/auth/login`).
+- **Latência ponta a ponta `/api/auth/login` em produção:** `880 ms` (`HTTP 401`, Workers Startup Time `2 ms`).
+- **Banco D1 (`toca-foco-db`, 24h):** `1.414` leituras, `1.242` escritas, `1.295` linhas gravadas, `119 kB`; além disso `POST /api/me/presence` agora pula escritas redundantes no D1 dentro de `45s` quando `isFocusing` não muda.
 
-### 3.4 Foco (Pomodoro)
-- Padrão **25 min foco / 5 min pausa**, personalizável.
-- Sessão **interrompida não conta** para progresso nem moedas.
+---
 
-### 3.5 Economia e decoração
-- **1 moeda por minuto focado.**
-- **Loja de móveis** (abajur, tapete, estante, pôsteres, luzinhas etc.).
-- Itens posicionados em **slots fixos** do quarto (sem arrastar livre no MVP).
+## 4. Roadmap
 
-### 3.6 Áudio
-- **~10 faixas lo-fi** embutidas, licença Pixabay/CC0 (uso comercial permitido, sem atribuição obrigatória).
-- **Mixer de ambiente** com ~5 sons (chuva, lareira, café, teclado, pássaros), sliders individuais e **presets** (ex.: "Noite chuvosa", "Café em Lisboa").
-- **Player embutido** por link de playlist (YouTube ou Spotify embed), sem login — fase 3.
-- Música por IA (Suno/Udio): opção futura, apenas com plano pago que garanta direitos comerciais.
-- Todo download de asset é listado (nome, fonte, tamanho, licença) e aprovado pelo dono antes.
+### Concluído (`Sprints 1 e 2 + Web + CI/CD`)
+- [x] Pomodoro na bandeja (`main.js` + `powerMonitor`), bloqueio de `dev:action` / `Ctrl+Shift+D` em builds empacotados e botão **Copiar diagnóstico**.
+- [x] Sincronização determinística dos avatares na Sala de Estudo, remoção imediata ao desconectar e fim do teleporte do Host.
+- [x] Amizade em 2 passos, visitas restritas a amigos, tickets WS curtos, rate limiting no D1, `DELETE /api/me`, modo silencioso no foco e mensagens de sistema traduzidas.
+- [x] Recuperação de senha por e-mail (`/api/auth/forgot-password` + `/api/auth/reset-password` + UI), moderação no chat (`POST /api/reports` + bloqueio) e páginas públicas `/privacy` e `/terms`.
+- [x] Onboarding de 3 passos + opt-in *Iniciar com o Windows* + marco inicial de 1h (`+50` moedas).
+- [x] Landing Page publicada no Cloudflare Pages (`https://toca-foco.pages.dev`) + pipelines `.github/workflows/ci.yml` e `release.yml` + script `check:signing` + guia `docs/RELEASE-SIGNING.md`.
 
-### 3.7 Janela / modo widget
-- Janela compacta (~400×250), **sem moldura, sempre no topo, arrastável**.
-- **Ícone na bandeja do sistema.**
-- **Iniciar com o Windows: LIGADO por padrão** (desativável).
-- Papel de parede animado: adiado (complexo no Windows).
-
-### 3.8 Estatísticas
-- **Calendário de foco** estilo "heatmap" (dias produtivos), totais diários/semanais.
-
-## 4. Fases de entrega
-
-| Fase | Escopo |
-|---|---|
-| **1 — MVP** | Quarto pixel art, dia/noite, avatar (sentado vs. ações aleatórias), Pomodoro, gato + planta crescendo, músicas lo-fi, mixer de ambiente, widget (sem moldura, topo, bandeja, iniciar com Windows). |
-| **2** | Clima real, estações, loja de decoração + moedas, estatísticas (calendário), cachorro desbloqueável. |
-| **3** | Player embutido YouTube/Spotify, polimento geral. |
-| **4 — Social** | Visitar quarto de amigos, sala de estudo compartilhada (Pomodoro sincronizado), chat. Exigirá backend e contas. |
-
-## 5. Restrições e premissas
-- Sem copiar nome, arte, música ou visual de apps existentes do gênero.
-- Todos os assets com licença que permita uso comercial (pensando em distribuição futura).
-- Sem coleta de dados; tudo local até a fase 4.
-- Sem dependências desnecessárias; preferir recursos nativos do navegador/Electron.
-
-## 6. Pontos em aberto conhecidos (para o revisor considerar)
-- Paleta de cores e direção de arte exata ainda não definidas.
-- Lista final de móveis da loja e preços.
-- Comportamento de notificações ao fim do Pomodoro (som? notificação do Windows?).
-- Atalhos de teclado globais (ex.: iniciar/pausar Pomodoro).
-- Backup/exportação dos dados locais.
-- Acessibilidade (tamanho de fonte, modo de alto contraste, redução de movimento).
-- Consumo de CPU/GPU com animação contínua (pausar quando minimizado?).
-- Atualização automática do app.
+### Pendências externas (requerem ação sua com credenciais/pagamento)
+- [ ] **Criar o repositório `DevXande/toca-foco` no GitHub** e enviar os commits (`git push -u origin master && git tag v0.1.0 && git push origin v0.1.0`).
+- [ ] **Configurar secrets de assinatura Windows (SmartScreen)** no GitHub (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_ENDPOINT`, `AZURE_ACCOUNT_NAME`, `AZURE_CERT_PROFILE` ou `WIN_CSC_LINK` + `WIN_CSC_KEY_PASSWORD`) — e opcionalmente `RESEND_API_KEY` no Worker se quiser disparos de e-mail por Resend antes de conectar domínio próprio no Cloudflare Email.
+- [ ] **Conectar domínio próprio** (ex.: `tocafoco.com`) ao Cloudflare Pages / Worker / Email Service e endurecer regras WAF.

@@ -182,7 +182,17 @@ export function generateFriendCode() {
 }
 
 export function generateRoomCode() {
-  return generateCode('SALA', 4);
+  return generateCode('SALA', 8);
+}
+
+export async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(str ?? '')));
+  return toHex(new Uint8Array(buf));
+}
+
+export function generateResetCode() {
+  const arr = crypto.getRandomValues(new Uint32Array(1));
+  return String(arr[0] % 1_000_000).padStart(6, '0');
 }
 
 function cleanSlotId(val, fallback, maxLen = 40) {

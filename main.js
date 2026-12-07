@@ -11,6 +11,7 @@ const {
   dialog,
   shell,
   session,
+  powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -25,6 +26,7 @@ const {
   buyShopItem,
   equipShopItem,
   applyDevAction,
+  updateVacationRanges,
 } = require('./src/storage');
 const pkg = require('./package.json');
 const { createUpdaterController } = require('./src/updater');
@@ -47,6 +49,33 @@ let dragSaveTimer = null;
 let localServer = null;
 let localServerUrl = '';
 let spotifyLoginWin = null;
+let pomoDueTimer = null;
+let pomoTargetEndMs = 0;
+let offlineSentOnQuit = false;
+
+function clearPomoDueTimer() {
+  if (pomoDueTimer) {
+    clearTimeout(pomoDueTimer);
+    pomoDueTimer = null;
+  }
+  pomoTargetEndMs = 0;
+}
+
+function notifyRendererPomoDue() {
+  clearPomoDueTimer();
+  if (win && !win.isDestroyed() && win.webContents) {
+    win.webContents.send('pomo:due');
+  }
+}
+
+function schedulePomoDue(targetEndMs) {
+  clearPomoDueTimer();
+  const ts = Number(targetEndMs);
+  if (!Number.isFinite(ts) || ts <= 0) return;
+  pomoTargetEndMs = ts;
+  const delay = Math.max(0, ts - Date.now()) + 60;
+  pomoDueTimer = setTimeout(notifyRendererPomoDue, delay);
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -628,6 +657,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('settings:update', (_event, partial) => {
     if (!partial || typeof partial !== 'object') return appState;
     const prevAutoStart = appState.settings.autoStart;
+    const prevVacation = Boolean(appState.settings.vacationMode);
+    const nextVacation = partial.vacationMode !== undefined ? Boolean(partial.vacationMode) : prevVacation;
+    const nextVacationRanges = partial.vacationMode !== undefined
+      ? updateVacationRanges(appState.settings.vacationRanges, prevVacation, nextVacation)
+      : appState.settings.vacationRanges;
     const nextAudio = partial.audio
       ? {
           ...appState.settings.audio,
@@ -651,6 +685,7 @@ app.whenReady().then(async () => {
       settings: {
         ...appState.settings,
         ...partial,
+        vacationRanges: nextVacationRanges,
         audio: nextAudio,
         weather: nextWeather,
       },
@@ -694,6 +729,7 @@ app.whenReady().then(async () => {
       xpGain: result.xpGain,
       leveledUp: result.leveledUp,
       dogUnlocked: result.dogUnlocked,
+      firstHourUnlocked: Boolean(result.firstHourUnlocked),
       state: appState,
     };
   });
@@ -714,6 +750,9 @@ app.whenReady().then(async () => {
 
   const devBackupPath = path.join(app.getPath('userData'), 'state.dev-backup.json');
   ipcMain.handle('dev:action', (_event, action) => {
+    if (app.isPackaged) {
+      return { ok: false, error: 'dev_disabled' };
+    }
     if (action === 'status') {
       return { ok: true, hasBackup: fs.existsSync(devBackupPath), state: appState };
     }
@@ -743,6 +782,13 @@ app.whenReady().then(async () => {
     isPackaged: app.isPackaged,
     version: app.getVersion(),
   }));
+
+  ipcMain.handle('app:open-external', (_event, rawUrl) => {
+    const clean = String(rawUrl || '').trim();
+    if (!/^https?:\/\//i.test(clean)) return { ok: false };
+    shell.openExternal(clean).catch(() => {});
+    return { ok: true };
+  });
 
   const updater = createUpdaterController({
     app,
@@ -905,6 +951,18 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.on('pomo:schedule', (_event, targetEndMs) => {
+    schedulePomoDue(targetEndMs);
+  });
+
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', () => {
+      if (pomoTargetEndMs > 0) {
+        schedulePomoDue(pomoTargetEndMs);
+      }
+    });
+  }
+
   ipcMain.on('app:notify', (_event, { title, body }) => {
     if (!appState?.settings?.notifyWindows) return;
     if (!Notification.isSupported()) return;
@@ -944,9 +1002,39 @@ app.whenReady().then(async () => {
   }
 });
 
+app.on('before-quit', async (event) => {
+  if (offlineSentOnQuit) return;
+  const sc = appState && appState.social;
+  if (!sc || !sc.token || typeof fetch !== 'function') return;
+
+  event.preventDefault();
+  offlineSentOnQuit = true;
+  const base = String(sc.apiUrl || 'https://toca-foco-api.tocafoco.workers.dev').trim().replace(/\/+$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    await fetch(`${base}/api/me/presence`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sc.token}`,
+      },
+      body: JSON.stringify({ online: false, isFocusing: false }),
+      signal: controller.signal,
+    });
+  } catch {
+    // Ignore network failures on shutdown
+  } finally {
+    clearTimeout(timer);
+    isQuitting = true;
+    app.quit();
+  }
+});
+
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   clearTimeout(dragSaveTimer);
+  clearPomoDueTimer();
   persistState();
   if (localServer) {
     try {
