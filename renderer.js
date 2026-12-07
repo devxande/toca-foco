@@ -40,6 +40,10 @@ const platform = window.platform || {
     applyModeClass(m);
     return m;
   },
+  setDockOpen: async (open) => {
+    applyDockOpenUI(open);
+    return Boolean(open);
+  },
   getBounds: async () => ({ x: 0, y: 0, width: 640, height: 360 }),
   dragMove: () => {},
   togglePin: async () => true,
@@ -48,6 +52,7 @@ const platform = window.platform || {
   loadState: async () => null,
   updateSettings: async () => null,
   setCurrentTask: async () => null,
+  setNotes: async () => null,
   updateSocial: async () => null,
   recordSession: async () => ({ credited: false }),
   getShopCatalog: async () => [],
@@ -74,6 +79,7 @@ const platform = window.platform || {
   onPomoDue: () => () => {},
   onVisibilityChange: () => () => {},
   onModeChange: () => () => {},
+  onDockChange: () => () => {},
   onPinChange: () => () => {},
   onPomoShortcut: () => () => {},
   onCaptureCommand: () => () => {},
@@ -135,6 +141,7 @@ const drawerSettings = document.getElementById('drawer-settings');
 const drawerShop = document.getElementById('drawer-shop');
 const drawerStats = document.getElementById('drawer-stats');
 const drawerSocial = document.getElementById('drawer-social');
+const drawerTutorial = document.getElementById('drawer-tutorial');
 const drawerDev = document.getElementById('drawer-dev');
 const socialAuthView = document.getElementById('social-auth-view');
 const socialMainView = document.getElementById('social-main-view');
@@ -199,7 +206,34 @@ const inputSocialDeletePass = document.getElementById('input-social-delete-pass'
 const btnSocialDeleteConfirm = document.getElementById('btn-social-delete-confirm');
 const btnSocialDeleteCancel = document.getElementById('btn-social-delete-cancel');
 const btnCopyDiag = document.getElementById('btn-copy-diag');
+const btnOpenTutorial = document.getElementById('btn-open-tutorial');
 const btnReplayOnboarding = document.getElementById('btn-replay-onboarding');
+const btnToggleDock = document.getElementById('btn-toggle-dock');
+const dockUnreadDot = document.getElementById('dock-unread-dot');
+const bottomDock = document.getElementById('bottom-dock');
+const dockTabButtons = Array.from(document.querySelectorAll('[data-dock-tab]'));
+const btnDockTabChat = document.getElementById('btn-dock-tab-chat');
+const btnDockTabSplit = document.getElementById('btn-dock-tab-split');
+const dockChatCountEl = document.getElementById('dock-chat-count');
+const btnDockAddTodo = document.getElementById('btn-dock-add-todo');
+const btnDockCopy = document.getElementById('btn-dock-copy');
+const dockSavedBadge = document.getElementById('dock-saved-badge');
+const btnDockCollapse = document.getElementById('btn-dock-collapse');
+const dockBodyEl = document.getElementById('dock-body');
+const dockNotesPane = document.getElementById('dock-notes-pane');
+const dockChatPane = document.getElementById('dock-chat-pane');
+const dockNotesInput = document.getElementById('dock-notes-input');
+const dockChatEmpty = document.getElementById('dock-chat-empty');
+const dockChatLive = document.getElementById('dock-chat-live');
+const dockChatLogEl = document.getElementById('dock-chat-log');
+const inputDockChat = document.getElementById('input-dock-chat');
+const btnDockChatSend = document.getElementById('btn-dock-chat-send');
+const btnDockOpenSocial = document.getElementById('btn-dock-open-social');
+const moodPickerEl = document.getElementById('mood-picker');
+const btnMoodToggle = document.getElementById('btn-mood-toggle');
+const moodToggleEmoji = document.getElementById('mood-toggle-emoji');
+const moodToggleLabel = document.getElementById('mood-toggle-label');
+const moodPopover = document.getElementById('mood-popover');
 const btnOpenDev = document.getElementById('btn-open-dev');
 const onboardingOverlay = document.getElementById('onboarding-overlay');
 const btnOnboardSkip = document.getElementById('btn-onboard-skip');
@@ -315,6 +349,9 @@ let lastSentFocusState = null;
 let pendingReportMsg = null;
 let resetViewOpen = false;
 let onboardingStep = 1;
+let isDockOpen = false;
+let activeDockTab = 'notes';
+let dockUnreadCount = 0;
 let visitRefreshTimer = null;
 const sceneLabelNodes = new Map();
 let isOrbiting = false;
@@ -837,15 +874,37 @@ function applyModeClass(mode) {
   renderCurrentFrame();
 }
 
+const MOOD_META = {
+  auto: { emoji: '🕒', key: 'moodAuto' },
+  morning: { emoji: '☀️', key: 'moodMorning' },
+  sunset: { emoji: '🌅', key: 'moodSunset' },
+  night: { emoji: '🌙', key: 'moodNight' },
+  rainy: { emoji: '🌧️', key: 'moodRainy' },
+};
+
+function updatePinUI(pinned) {
+  const on = Boolean(pinned);
+  if (!btnPin) return;
+  btnPin.classList.toggle('active', on);
+  btnPin.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btnPin.title = t(on ? 'pinTitleActive' : 'pinTitleInactive');
+}
+
 function setMood(mood, persist = true) {
+  const cleanMood = MOOD_META[mood] ? mood : 'auto';
   if (!isViewingOtherUserRoom()) {
-    scene3d.setMood(mood);
+    scene3d.setMood(cleanMood);
   }
   moodButtons.forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.mood === mood);
+    btn.classList.toggle('active', btn.dataset.mood === cleanMood);
   });
+  const meta = MOOD_META[cleanMood];
+  if (moodToggleEmoji) moodToggleEmoji.textContent = meta.emoji;
+  if (moodToggleLabel) moodToggleLabel.textContent = t(meta.key);
+  if (moodPopover) moodPopover.classList.add('hidden');
+  if (btnMoodToggle) btnMoodToggle.setAttribute('aria-expanded', 'false');
   if (persist) {
-    platform.updateSettings({ mood });
+    platform.updateSettings({ mood: cleanMood });
   }
   renderCurrentFrame();
 }
@@ -907,6 +966,7 @@ function closeDrawers() {
   drawerShop.classList.add('hidden');
   drawerStats.classList.add('hidden');
   drawerSocial.classList.add('hidden');
+  if (drawerTutorial) drawerTutorial.classList.add('hidden');
   drawerDev.classList.add('hidden');
   drawerBackdrop.classList.add('hidden');
   document.body.classList.remove('drawer-open');
@@ -972,6 +1032,8 @@ function renderUpdateStatus(payload = lastUpdaterPayload, showPopup = false) {
   } else if (p.state === 'downloaded') {
     text = t('updateStatusDownloaded', { version: p.availableVersion || ver });
     if (showPopup) showToast(text);
+  } else if (p.state === 'portable') {
+    text = t('updatePortableHint', { version: ver });
   } else if (p.state === 'dev-mode') {
     text = t('updateStatusDevMode');
   } else if (p.state === 'not-configured') {
@@ -981,7 +1043,7 @@ function renderUpdateStatus(payload = lastUpdaterPayload, showPopup = false) {
   }
 
   if (updateStatusText) updateStatusText.textContent = text;
-  if (btnUpdateCheck) btnUpdateCheck.disabled = p.state === 'checking' || p.state === 'downloading';
+  if (btnUpdateCheck) btnUpdateCheck.disabled = p.state === 'checking' || p.state === 'downloading' || p.state === 'portable';
   if (btnUpdateDownload) btnUpdateDownload.classList.toggle('hidden', p.state !== 'available');
   if (btnUpdateInstall) btnUpdateInstall.classList.toggle('hidden', p.state !== 'downloaded');
 }
@@ -1125,7 +1187,10 @@ function hydrateFromState(state) {
   applyModeClass(s.mode || '2x');
   applyPixelMode(s.pixelMode !== false, false);
   setMood(s.mood || 'auto', false);
-  btnPin.classList.toggle('active', Boolean(s.pinned));
+  updatePinUI(Boolean(s.pinned));
+  if (dockNotesInput) dockNotesInput.value = state.notes || '';
+  activeDockTab = ['notes', 'chat', 'split'].includes(s.dockTab) ? s.dockTab : 'notes';
+  applyDockOpenUI(Boolean(s.dockOpen));
 
   // Pomodoro config & task
   pomodoro.updateConfig({
@@ -1295,6 +1360,8 @@ function mapSocialError(errCode) {
     rate_limited: 'socialErrRateLimited',
     cannot_add_self: 'socialErrSelfFriend',
     invalid_reset_code: 'socialErrInvalidResetCode',
+    room_full: 'socialRoomFull',
+    account_suspended: 'socialAccountSuspended',
     offline: 'socialErrOffline',
   };
   return t(table[errCode] || 'socialErrOffline');
@@ -1721,33 +1788,11 @@ function renderRoomPomoDisplay() {
   applyQuietFocusChat();
 }
 
-function renderRoomMembersAndChat() {
-  if (socialRoomMembersEl) {
-    socialRoomMembersEl.textContent = t('socialRoomMembers', { count: Math.max(1, roomMembers.length) });
-  }
-  updateRoomControlsPermission();
-  if (socialRoomMemberChipsEl) {
-    socialRoomMemberChipsEl.innerHTML = '';
-    const myId = getSocialState().user?.id || '';
-    const hostId = roomHostMeta?.userId || roomHostProfile?.id || '';
-    for (const m of roomMembers) {
-      const isHost = Boolean(m.isHost || (hostId && m.userId === hostId));
-      const isSelf = Boolean(myId && m.userId === myId);
-      const chip = document.createElement('span');
-      chip.className = `social-member-chip${isHost ? ' is-host' : ''}${isSelf ? ' is-self' : ''}`;
-      const dot = document.createElement('span');
-      dot.className = 'social-online-dot is-online';
-      const labelParts = [];
-      if (isHost) labelParts.push('👑');
-      labelParts.push(m.nickname || 'Visitante');
-      if (isHost) labelParts.push(`[${t('socialStudyRoomHostBadge')}]`);
-      if (isSelf) labelParts.push(`(${t('socialStudyRoomYouBadge')})`);
-      chip.append(dot, document.createTextNode(labelParts.join(' ')));
-      socialRoomMemberChipsEl.appendChild(chip);
-    }
-  }
-  if (!socialChatLogEl) return;
-  socialChatLogEl.innerHTML = '';
+function renderChatMessagesInto(containerEl) {
+  if (!containerEl) return;
+  const nearBottom = containerEl.scrollHeight <= containerEl.clientHeight
+    || (containerEl.scrollHeight - containerEl.scrollTop - containerEl.clientHeight) < 40;
+  containerEl.innerHTML = '';
   const blockedIds = getBlockedUserIds();
   const myUserId = getSocialState().user?.id || '';
   for (const m of roomMessages) {
@@ -1782,6 +1827,9 @@ function renderRoomMembersAndChat() {
             socialReportTargetEl.textContent = t('socialReportTitle', { name: m.nickname || 'Visitante' });
           }
           if (socialReportBar) socialReportBar.classList.remove('hidden');
+          openDrawer(drawerSocial);
+          socialActiveTab = 'room';
+          renderSocialUI();
         });
 
         const blkBtn = document.createElement('button');
@@ -1807,10 +1855,82 @@ function renderRoomMembersAndChat() {
         line.append(actions);
       }
     }
-    socialChatLogEl.appendChild(line);
+    containerEl.appendChild(line);
   }
-  socialChatLogEl.scrollTop = socialChatLogEl.scrollHeight;
+  if (nearBottom) {
+    containerEl.scrollTop = containerEl.scrollHeight;
+  }
+}
+
+function applyDockOpenUI(open) {
+  isDockOpen = Boolean(open) && currentMode !== 'mini';
+  document.body.classList.toggle('dock-open', isDockOpen);
+  if (bottomDock) bottomDock.classList.toggle('hidden', !isDockOpen);
+  if (btnToggleDock) btnToggleDock.classList.toggle('active', isDockOpen);
+  renderDockUI();
+}
+
+function renderDockUI() {
+  const inRoom = Boolean(roomClient.roomCode);
+  const canSplit = inRoom && currentMode !== '1x';
+  if (!canSplit && activeDockTab === 'split') {
+    activeDockTab = 'notes';
+  }
+  if (btnDockTabSplit) {
+    btnDockTabSplit.classList.toggle('hidden', !canSplit);
+  }
+  dockTabButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.dockTab === activeDockTab);
+  });
+
+  const showNotes = activeDockTab === 'notes' || activeDockTab === 'split';
+  const showChat = activeDockTab === 'chat' || activeDockTab === 'split';
+  if (dockNotesPane) dockNotesPane.classList.toggle('hidden', !showNotes);
+  if (dockChatPane) dockChatPane.classList.toggle('hidden', !showChat);
+  if (dockChatEmpty) dockChatEmpty.classList.toggle('hidden', inRoom);
+  if (dockChatLive) dockChatLive.classList.toggle('hidden', !inRoom);
+
+  if (isDockOpen && showChat) {
+    dockUnreadCount = 0;
+  }
+  if (dockUnreadDot) {
+    dockUnreadDot.classList.toggle('hidden', dockUnreadCount === 0);
+  }
+  if (dockChatCountEl) {
+    dockChatCountEl.textContent = String(dockUnreadCount);
+    dockChatCountEl.classList.toggle('hidden', dockUnreadCount === 0);
+  }
+}
+
+function renderRoomMembersAndChat() {
+  if (socialRoomMembersEl) {
+    socialRoomMembersEl.textContent = t('socialRoomMembers', { count: Math.max(1, roomMembers.length) });
+  }
+  updateRoomControlsPermission();
+  if (socialRoomMemberChipsEl) {
+    socialRoomMemberChipsEl.innerHTML = '';
+    const myId = getSocialState().user?.id || '';
+    const hostId = roomHostMeta?.userId || roomHostProfile?.id || '';
+    for (const m of roomMembers) {
+      const isHost = Boolean(m.isHost || (hostId && m.userId === hostId));
+      const isSelf = Boolean(myId && m.userId === myId);
+      const chip = document.createElement('span');
+      chip.className = `social-member-chip${isHost ? ' is-host' : ''}${isSelf ? ' is-self' : ''}`;
+      const dot = document.createElement('span');
+      dot.className = 'social-online-dot is-online';
+      const labelParts = [];
+      if (isHost) labelParts.push('👑');
+      labelParts.push(m.nickname || 'Visitante');
+      if (isHost) labelParts.push(`[${t('socialStudyRoomHostBadge')}]`);
+      if (isSelf) labelParts.push(`(${t('socialStudyRoomYouBadge')})`);
+      chip.append(dot, document.createTextNode(labelParts.join(' ')));
+      socialRoomMemberChipsEl.appendChild(chip);
+    }
+  }
+  renderChatMessagesInto(socialChatLogEl);
+  renderChatMessagesInto(dockChatLogEl);
   applyQuietFocusChat();
+  renderDockUI();
 }
 
 function applyStudyRoomHostProfile(hostProfile) {
@@ -1875,6 +1995,12 @@ function ensureStudyRoomHostLoaded() {
 }
 
 const roomClient = new StudyRoomClient({
+  fetchTicket: async (roomCode) => {
+    const sc = getSocialState();
+    if (!sc.token || !roomCode) return '';
+    const res = await apiGetRoomTicket(sc.apiUrl, sc.token, roomCode);
+    return res.ok && res.data?.ticket ? res.data.ticket : '';
+  },
   onRoomState: (msg) => {
     if (msg.host) roomHostMeta = msg.host;
     if (msg.pomo) {
@@ -1897,10 +2023,42 @@ const roomClient = new StudyRoomClient({
       showToast(t(msg.phaseCompleted === 'focus' ? 'notifSessionTitle' : 'notifBreakTitle'));
     }
   },
+  onPomoDelta: (msg) => {
+    if (msg.pomo) {
+      if (Number.isFinite(msg.pomo.serverNowMs)) {
+        roomClockOffsetMs = msg.pomo.serverNowMs - Date.now();
+      }
+      roomPomoSnapshot = msg.pomo;
+      renderRoomPomoDisplay();
+      updatePomodoroUI(pomodoro.getState());
+    }
+    if (msg.message) {
+      roomMessages.push(msg.message);
+      if (roomMessages.length > 80) roomMessages = roomMessages.slice(-80);
+    }
+    renderRoomMembersAndChat();
+    if (msg.phaseCompleted) {
+      if (appState?.settings?.notifySound !== false) {
+        audio.playChime(msg.phaseCompleted !== 'focus');
+      }
+      showToast(t(msg.phaseCompleted === 'focus' ? 'notifSessionTitle' : 'notifBreakTitle'));
+    }
+  },
   onChat: (chatMsg) => {
     if (!chatMsg) return;
     roomMessages.push(chatMsg);
     if (roomMessages.length > 80) roomMessages = roomMessages.slice(-80);
+    const blockedIds = getBlockedUserIds();
+    const myId = getSocialState().user?.id || '';
+    const viewingDockChat = isDockOpen && (activeDockTab === 'chat' || activeDockTab === 'split');
+    if (
+      chatMsg.kind !== 'system'
+      && chatMsg.userId !== myId
+      && !blockedIds.has(chatMsg.userId)
+      && !viewingDockChat
+    ) {
+      dockUnreadCount += 1;
+    }
     renderRoomMembersAndChat();
   },
   onPresence: (members, host, serverNowMs) => {
@@ -1913,10 +2071,16 @@ const roomClient = new StudyRoomClient({
     syncStudyRoomAvatars3D();
     renderRoomMembersAndChat();
   },
-  onStatusChange: ({ state, roomCode }) => {
+  onStatusChange: ({ state, roomCode, attempt }) => {
     renderSocialUI();
+    renderDockUI();
     if (state === 'connected') {
       showToast(t('socialRoomConnected', { code: roomCode }));
+    } else if (state === 'reconnecting') {
+      showToast(t('socialRoomReconnecting', { attempt: attempt || 1 }));
+    } else if (state === 'reconnect_failed') {
+      leaveStudyRoom({ silent: true });
+      showToast(t('socialRoomReconnectFailed'));
     } else if (state === 'disconnected') {
       clearInterval(roomTickTimer);
       roomTickTimer = null;
@@ -2177,6 +2341,19 @@ setupCanvasInteractions();
 setupMiniBarDrag();
 
 // Top bar events
+if (btnMoodToggle && moodPopover) {
+  btnMoodToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = moodPopover.classList.toggle('hidden');
+    btnMoodToggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+  });
+  document.addEventListener('click', (e) => {
+    if (moodPickerEl && !moodPickerEl.contains(e.target)) {
+      moodPopover.classList.add('hidden');
+      btnMoodToggle.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
 moodButtons.forEach((btn) => btn.addEventListener('click', () => setMood(btn.dataset.mood, true)));
 modeButtons.forEach((btn) => btn.addEventListener('click', () => platform.setMode(btn.dataset.mode)));
 btnPixel.addEventListener('click', () => applyPixelMode(!isPixelMode, true));
@@ -2254,7 +2431,7 @@ if (btnResetSendCode) {
   btnResetSendCode.addEventListener('click', async () => {
     const email = (inputResetEmail?.value || '').trim();
     const sc = getSocialState();
-    const res = await apiForgotPassword(sc.apiUrl, email);
+    const res = await apiForgotPassword(sc.apiUrl, email, appState?.settings?.lang || 'pt-BR');
     if (socialResetStatus) {
       socialResetStatus.classList.remove('hidden');
       if (!res.ok) {
@@ -2321,6 +2498,7 @@ if (btnReportSend) {
       reportedUserId: pendingReportMsg.userId,
       reportedNickname: pendingReportMsg.nickname || 'Visitante',
       roomCode: roomClient.roomCode || '',
+      messageId: pendingReportMsg.id ?? null,
       messageText: pendingReportMsg.text || '',
       reason: selectReportReason?.value || 'other',
     });
@@ -2541,6 +2719,83 @@ if (chkOnboardAutostart) {
   });
 }
 
+if (btnOpenTutorial && drawerTutorial) {
+  btnOpenTutorial.addEventListener('click', () => openDrawer(drawerTutorial));
+}
+
+if (btnToggleDock) {
+  btnToggleDock.addEventListener('click', () => {
+    platform.setDockOpen(!isDockOpen);
+  });
+}
+
+if (btnDockCollapse) {
+  btnDockCollapse.addEventListener('click', () => {
+    platform.setDockOpen(false);
+  });
+}
+
+dockTabButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeDockTab = btn.dataset.dockTab || 'notes';
+    renderDockUI();
+    platform.updateSettings({ dockTab: activeDockTab });
+  });
+});
+
+if (btnDockOpenSocial) {
+  btnDockOpenSocial.addEventListener('click', () => {
+    socialActiveTab = 'room';
+    openDrawer(drawerSocial);
+  });
+}
+
+function sendDockChatMessage() {
+  const text = (inputDockChat?.value || '').trim();
+  if (!text) return;
+  if (roomClient.sendChat(text) && inputDockChat) {
+    inputDockChat.value = '';
+  }
+}
+
+if (btnDockChatSend) btnDockChatSend.addEventListener('click', sendDockChatMessage);
+if (inputDockChat) {
+  inputDockChat.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendDockChatMessage();
+  });
+}
+
+let notesDebounce = null;
+if (dockNotesInput) {
+  dockNotesInput.addEventListener('input', () => {
+    if (dockSavedBadge) dockSavedBadge.textContent = '...';
+    clearTimeout(notesDebounce);
+    notesDebounce = setTimeout(async () => {
+      await platform.setNotes(dockNotesInput.value);
+      if (dockSavedBadge) dockSavedBadge.textContent = t('dockSavedLabel');
+    }, 300);
+  });
+}
+
+if (btnDockAddTodo && dockNotesInput) {
+  btnDockAddTodo.addEventListener('click', () => {
+    const val = dockNotesInput.value;
+    const prefix = val && !val.endsWith('\n') ? '\n- [ ] ' : '- [ ] ';
+    dockNotesInput.value = val + prefix;
+    dockNotesInput.focus();
+    dockNotesInput.dispatchEvent(new Event('input'));
+  });
+}
+
+if (btnDockCopy && dockNotesInput) {
+  btnDockCopy.addEventListener('click', () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(dockNotesInput.value || '').catch(() => {});
+    }
+    showToast(t('dockCopiedToast'));
+  });
+}
+
 if (btnReplayOnboarding) {
   btnReplayOnboarding.addEventListener('click', () => openOnboarding(1));
 }
@@ -2627,7 +2882,8 @@ devActionButtons.forEach((btn) => {
 
 btnPin.addEventListener('click', async () => {
   const pinned = await platform.togglePin();
-  btnPin.classList.toggle('active', pinned);
+  updatePinUI(pinned);
+  showToast(t(pinned ? 'pinToastOn' : 'pinToastOff'));
 });
 btnHide.addEventListener('click', () => platform.hideToTray());
 btnClose.addEventListener('click', () => platform.hideToTray());
@@ -2882,12 +3138,14 @@ platform.onVisibilityChange((visible) => {
   else stopLoop();
 });
 platform.onModeChange((mode) => applyModeClass(mode));
-platform.onPinChange((pinned) => btnPin.classList.toggle('active', pinned));
+platform.onDockChange((open) => applyDockOpenUI(open));
+platform.onPinChange((pinned) => updatePinUI(pinned));
 platform.onPomoShortcut(() => pomodoro.toggle());
 platform.onPomoDue(() => pomodoro.tick());
 platform.onUpdateStatus((payload) => renderUpdateStatus(payload, true));
 
 platform.onCaptureCommand(({ mood, forceHud }) => {
+  if (onboardingOverlay) onboardingOverlay.classList.add('hidden');
   document.body.classList.toggle('force-hud', Boolean(forceHud));
   if (mood) setMood(mood, false);
   frameIndex += 2;

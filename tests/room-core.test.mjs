@@ -110,11 +110,20 @@ test('StudyRoomCore Pomodoro start/pause/skip/alarm and chat work cleanly', asyn
   await core.handleMessage({ userId: 'u1', nickname: 'Host', friendCode: 'TOCA-1111' }, JSON.stringify({ type: 'pomo:start' }), now);
   assert.equal(core.getPomoState(now).running, true);
   assert.equal(alarmTs, now + 1500 * 1000);
+  assert.equal(sockets[0].sent.length, 1);
+  assert.equal(sockets[0].sent[0].type, 'pomo');
+  assert.equal(sockets[0].sent[0].pomo.running, true);
+  assert.equal(sockets[0].sent[0].message.systemKey, 'roomSysStarted');
+  assert.equal(sockets[0].sent[0].messages, undefined);
 
   await core.onAlarm(now + 1500 * 1000);
   const afterAlarm = core.getPomoState(now + 1500 * 1000);
   assert.equal(afterAlarm.running, false);
   assert.equal(afterAlarm.phase, 'shortBreak');
+  assert.equal(sockets[0].sent.length, 2);
+  assert.equal(sockets[0].sent[1].type, 'pomo');
+  assert.equal(sockets[0].sent[1].phaseCompleted, 'focus');
+  assert.equal(sockets[0].sent[1].message.systemKey, 'roomSysFocusDone');
 
   await core.handleMessage(
     { userId: 'u1', nickname: 'Host', friendCode: 'TOCA-1111' },
@@ -122,7 +131,12 @@ test('StudyRoomCore Pomodoro start/pause/skip/alarm and chat work cleanly', asyn
     now + 1600
   );
   const msgs = core.getMessages();
-  assert.equal(msgs.some((m) => m.kind === 'chat' && m.text === 'Bora focar!'), true);
+  const chatMsg = msgs.find((m) => m.kind === 'chat' && m.text === 'Bora focar!');
+  assert.ok(chatMsg);
+  assert.deepEqual(core.getMessageById(chatMsg.id), chatMsg);
+  assert.equal(core.getMessageById(999999), null);
+  assert.equal(core.getMessageById('abc'), null);
+  assert.equal(core.getMessageById(-1), null);
 });
 
 test('StudyRoomCore enforces host-only Pomodoro with absent-host fallback and 1s chat rate limit', async () => {
@@ -231,4 +245,50 @@ test('StudyRoomCore broadcastPresence excludes closing socket and stamps serverN
   assert.equal(hostSock.sent[0].type, 'presence');
   assert.equal(hostSock.sent[0].serverNowMs, 123456789);
   assert.deepEqual(hostSock.sent[0].members.map((m) => m.userId), ['u-host']);
+});
+
+test('StudyRoomCore enforces 1s rate limit across pomo:* commands and broadcasts lightweight pomo deltas', async () => {
+  const db = new DatabaseSync(':memory:');
+  const hostSock = makeFakeSocket({ userId: 'u-host', nickname: 'Host', friendCode: 'TOCA-HOST01' });
+  const sockets = [hostSock];
+
+  const core = new StudyRoomCore({
+    sql: createDoSqlAdapter(db),
+    getSockets: () => sockets,
+    setAlarm: async () => {},
+    deleteAlarm: async () => {},
+  });
+  core.setHost({ userId: 'u-host', nickname: 'Host', friendCode: 'TOCA-HOST01' });
+
+  const t0 = 9_000_000;
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:start' }), t0, hostSock);
+  assert.equal(core.getPomoState(t0).running, true);
+  assert.equal(hostSock.sent.length, 1);
+  assert.equal(hostSock.sent[0].type, 'pomo');
+
+  // Commands within 1s across different pomo:* types are dropped
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:pause' }), t0 + 200, hostSock);
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:config', focusMin: 40, breakMin: 10 }), t0 + 500, hostSock);
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:skip' }), t0 + 999, hostSock);
+  assert.equal(core.getPomoState(t0 + 999).running, true);
+  assert.equal(core.getPomoState(t0 + 999).focusMin, 25);
+  assert.equal(core.getPomoState(t0 + 999).phase, 'focus');
+  assert.equal(hostSock.sent.length, 1);
+
+  // Command at >= 1000ms succeeds and broadcasts delta without messages array
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:pause' }), t0 + 1000, hostSock);
+  assert.equal(core.getPomoState(t0 + 1000).running, false);
+  assert.equal(hostSock.sent.length, 2);
+  assert.equal(hostSock.sent[1].type, 'pomo');
+  assert.equal(hostSock.sent[1].pomo.running, false);
+  assert.equal(hostSock.sent[1].messages, undefined);
+
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:config', focusMin: 40, breakMin: 10 }), t0 + 2000, hostSock);
+  assert.equal(core.getPomoState(t0 + 2000).focusMin, 40);
+
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:skip' }), t0 + 3000, hostSock);
+  assert.equal(core.getPomoState(t0 + 3000).phase, 'shortBreak');
+
+  await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:reset' }), t0 + 4000, hostSock);
+  assert.equal(core.getPomoState(t0 + 4000).remainingSec, 600);
 });

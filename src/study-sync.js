@@ -43,6 +43,7 @@ export function computeStudyRoomChoreography({
   hostId = '',
   guestIds = [],
   isFocusing = false,
+  prevGuestStations = null,
 } = {}) {
   const cleanCode = String(roomCode || 'ROOM').trim().toUpperCase() || 'ROOM';
   const sortedGuests = [...(Array.isArray(guestIds) ? guestIds : [])]
@@ -54,7 +55,11 @@ export function computeStudyRoomChoreography({
     const guests = {};
     sortedGuests.forEach((uid, idx) => {
       const station = GUEST_STATION_META[idx % GUEST_STATION_META.length];
-      guests[uid] = { stationId: station.id, gesture: 'focus' };
+      guests[uid] = {
+        stationId: station.id,
+        gesture: 'focus',
+        overflowRing: Math.floor(idx / GUEST_STATION_META.length),
+      };
     });
     return {
       slotIndex: -1,
@@ -75,7 +80,28 @@ export function computeStudyRoomChoreography({
   const usedIds = new Set();
   const guests = {};
 
-  for (const uid of sortedGuests) {
+  const validMetaById = new Map(GUEST_STATION_META.map((s) => [s.id, s]));
+  const pendingGuests = [];
+
+  if (prevGuestStations && typeof prevGuestStations === 'object') {
+    for (const uid of sortedGuests) {
+      const prevId = prevGuestStations[uid];
+      const meta = prevId ? validMetaById.get(prevId) : null;
+      if (meta && !usedIds.has(meta.id) && !usedGroups.has(meta.groupKey)) {
+        usedIds.add(meta.id);
+        usedGroups.add(meta.groupKey);
+        const gRng = mulberry32(hashString(`${cleanCode}:g:${gestureSlot}:${uid}`));
+        const gesture = GUEST_GESTURES[Math.floor(gRng() * GUEST_GESTURES.length)] || 'relax';
+        guests[uid] = { stationId: meta.id, gesture, overflowRing: 0 };
+      } else {
+        pendingGuests.push(uid);
+      }
+    }
+  } else {
+    pendingGuests.push(...sortedGuests);
+  }
+
+  for (const uid of pendingGuests) {
     let pool = GUEST_STATION_META.filter((s) => !usedIds.has(s.id) && !usedGroups.has(s.groupKey));
     if (pool.length === 0) {
       pool = GUEST_STATION_META.filter((s) => !usedIds.has(s.id));
@@ -89,7 +115,7 @@ export function computeStudyRoomChoreography({
 
     const gRng = mulberry32(hashString(`${cleanCode}:g:${gestureSlot}:${uid}`));
     const gesture = GUEST_GESTURES[Math.floor(gRng() * GUEST_GESTURES.length)] || 'relax';
-    guests[uid] = { stationId: chosen.id, gesture };
+    guests[uid] = { stationId: chosen.id, gesture, overflowRing: 0 };
   }
 
   return {

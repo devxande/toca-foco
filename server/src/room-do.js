@@ -22,11 +22,19 @@ export class StudyRoomDO extends DurableObject {
         deleteAlarm: () => this.ctx.storage.deleteAlarm(),
       });
     });
+    if (typeof ctx.setWebSocketAutoResponse === 'function' && typeof WebSocketRequestResponsePair !== 'undefined') {
+      ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    }
   }
 
   async fetch(request) {
     const upgradeHeader = request.headers.get('Upgrade') || '';
     if (upgradeHeader.toLowerCase() !== 'websocket') {
+      const url = new URL(request.url);
+      const msgMatch = url.pathname.match(/^\/internal\/message\/([^/]+)$/);
+      if (request.method === 'GET' && msgMatch) {
+        return Response.json({ message: this.core.getMessageById(decodeURIComponent(msgMatch[1])) });
+      }
       return Response.json({
         host: this.core.getHost(),
         pomo: this.core.getPomoState(),
@@ -34,14 +42,19 @@ export class StudyRoomDO extends DurableObject {
       });
     }
 
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
-
     const member = {
       userId: request.headers.get('X-User-Id') || crypto.randomUUID(),
       nickname: decodeHeader(request.headers.get('X-User-Nickname'), 'Visitante'),
       friendCode: request.headers.get('X-User-FriendCode') || '',
     };
+
+    const members = this.core.getMembers();
+    if (members.length >= 50 && !members.some((m) => m.userId === member.userId)) {
+      return Response.json({ error: 'room_full' }, { status: 429 });
+    }
+
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
 
     const hostId = request.headers.get('X-Room-Host-Id');
     if (hostId) {

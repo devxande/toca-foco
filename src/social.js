@@ -149,10 +149,10 @@ export function apiDeleteMe(apiUrl, token, password) {
   });
 }
 
-export function apiForgotPassword(apiUrl, email) {
+export function apiForgotPassword(apiUrl, email, locale = 'pt-BR') {
   return apiJson(apiUrl, '/api/auth/forgot-password', {
     method: 'POST',
-    body: { email },
+    body: { email, locale },
   });
 }
 
@@ -163,11 +163,11 @@ export function apiResetPassword(apiUrl, { email, code, newPassword }) {
   });
 }
 
-export function apiReportChat(apiUrl, token, { reportedUserId, reportedNickname, roomCode, messageText, reason }) {
+export function apiReportChat(apiUrl, token, { reportedUserId, reportedNickname, roomCode, messageId = null, messageText, reason }) {
   return apiJson(apiUrl, '/api/reports', {
     method: 'POST',
     token,
-    body: { reportedUserId, reportedNickname, roomCode, messageText, reason },
+    body: { reportedUserId, reportedNickname, roomCode, messageId, messageText, reason },
   });
 }
 
@@ -179,29 +179,53 @@ export function apiUpdatePresence(apiUrl, token, { isFocusing = false, online = 
   });
 }
 
+const RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 10000];
+
 export class StudyRoomClient {
-  constructor({ WebSocketImpl = null, onRoomState = null, onChat = null, onPresence = null, onStatusChange = null } = {}) {
+  constructor({
+    WebSocketImpl = null,
+    onRoomState = null,
+    onPomoDelta = null,
+    onChat = null,
+    onPresence = null,
+    onStatusChange = null,
+    fetchTicket = null,
+  } = {}) {
     this.WebSocketImpl = WebSocketImpl || (typeof WebSocket !== 'undefined' ? WebSocket : null);
     this.onRoomState = onRoomState;
+    this.onPomoDelta = onPomoDelta;
     this.onChat = onChat;
     this.onPresence = onPresence;
     this.onStatusChange = onStatusChange;
+    this.fetchTicket = fetchTicket;
 
     this.ws = null;
     this.roomCode = '';
+    this.apiUrl = DEFAULT_SOCIAL_API_URL;
     this.connected = false;
+    this.intentionalDisconnect = false;
     this.pingTimer = null;
+    this.reconnectTimer = null;
+    this.reconnectAttempt = 0;
   }
 
   connect({ apiUrl = DEFAULT_SOCIAL_API_URL, roomCode, ticket = '', token = '' }) {
-    this.disconnect();
+    this.disconnect({ intentional: true });
     if (!this.WebSocketImpl) {
       throw new Error('WebSocket unavailable');
     }
 
     const cleanCode = String(roomCode || '').trim().toUpperCase();
+    this.apiUrl = apiUrl;
     this.roomCode = cleanCode;
-    const url = buildWsUrl(apiUrl, cleanCode, ticket || token);
+    this.intentionalDisconnect = false;
+    this.reconnectAttempt = 0;
+    this._openSocket(cleanCode, ticket || token);
+  }
+
+  _openSocket(cleanCode, ticket) {
+    if (!this.WebSocketImpl) return;
+    const url = buildWsUrl(this.apiUrl, cleanCode, ticket);
     const sock = new this.WebSocketImpl(url);
     this.ws = sock;
     this.emitStatus('connecting');
@@ -209,10 +233,19 @@ export class StudyRoomClient {
     sock.addEventListener('open', () => {
       if (this.ws !== sock) return;
       this.connected = true;
+      this.reconnectAttempt = 0;
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
       this.emitStatus('connected');
       clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => {
-        this.send({ type: 'ping' });
+        if (this.ws && this.ws.readyState === 1) {
+          try {
+            this.ws.send('ping');
+          } catch {
+            // Ignore send error on closing socket
+          }
+        }
       }, 25_000);
     });
 
@@ -221,12 +254,18 @@ export class StudyRoomClient {
       this.handleIncoming(event.data);
     });
 
-    sock.addEventListener('close', () => {
+    sock.addEventListener('close', (ev) => {
       if (this.ws !== sock) return;
       this.connected = false;
+      this.ws = null;
       clearInterval(this.pingTimer);
       this.pingTimer = null;
-      this.emitStatus('disconnected');
+      const code = ev && typeof ev.code === 'number' ? ev.code : 1006;
+      if (!this.intentionalDisconnect && code !== 1000 && this.fetchTicket && this.roomCode) {
+        this._scheduleReconnect();
+      } else {
+        this.emitStatus('disconnected');
+      }
     });
 
     sock.addEventListener('error', () => {
@@ -235,7 +274,36 @@ export class StudyRoomClient {
     });
   }
 
+  _scheduleReconnect() {
+    if (this.reconnectAttempt >= RECONNECT_BACKOFF_MS.length) {
+      const code = this.roomCode;
+      this.roomCode = '';
+      this.emitStatus('reconnect_failed', { roomCode: code });
+      return;
+    }
+    const delay = RECONNECT_BACKOFF_MS[this.reconnectAttempt];
+    this.reconnectAttempt += 1;
+    const attempt = this.reconnectAttempt;
+    this.emitStatus('reconnecting', { attempt });
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(async () => {
+      if (this.intentionalDisconnect || !this.roomCode || !this.fetchTicket) return;
+      try {
+        const ticket = await this.fetchTicket(this.roomCode);
+        if (this.intentionalDisconnect || !this.roomCode) return;
+        if (!ticket) {
+          this._scheduleReconnect();
+          return;
+        }
+        this._openSocket(this.roomCode, ticket);
+      } catch {
+        this._scheduleReconnect();
+      }
+    }, delay);
+  }
+
   handleIncoming(rawData) {
+    if (rawData === 'pong') return;
     let msg;
     try {
       msg = typeof rawData === 'string' ? JSON.parse(rawData) : JSON.parse(new TextDecoder().decode(rawData));
@@ -246,6 +314,8 @@ export class StudyRoomClient {
 
     if (msg.type === 'room_state' && this.onRoomState) {
       this.onRoomState(msg);
+    } else if (msg.type === 'pomo' && this.onPomoDelta) {
+      this.onPomoDelta(msg);
     } else if (msg.type === 'chat' && this.onChat) {
       this.onChat(msg.message);
     } else if (msg.type === 'presence' && this.onPresence) {
@@ -253,9 +323,9 @@ export class StudyRoomClient {
     }
   }
 
-  emitStatus(state) {
+  emitStatus(state, extra = {}) {
     if (this.onStatusChange) {
-      this.onStatusChange({ state, roomCode: this.roomCode });
+      this.onStatusChange({ state, roomCode: this.roomCode, ...extra });
     }
   }
 
@@ -295,7 +365,10 @@ export class StudyRoomClient {
     return this.send({ type: 'chat', text: clean });
   }
 
-  disconnect() {
+  disconnect({ intentional = true } = {}) {
+    this.intentionalDisconnect = intentional;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.connected = false;

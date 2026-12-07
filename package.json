@@ -1,6 +1,6 @@
 {
   "name": "toca-foco",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "main": "main.js",
   "description": "Cozy 3D isometric pixel-art Pomodoro companion desktop app.",
@@ -45,14 +45,19 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "DevXande",
-        "repo": "toca-foco"
+        "owner": "devxande",
+        "repo": "toca-foco",
+        "releaseType": "release"
       }
     ],
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "Toca-Foco-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Toca-Foco-Portable.${ext}"
     }
   },
   "devDependencies": {

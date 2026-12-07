@@ -178,7 +178,7 @@ function generateCode(prefix, length = 4) {
 }
 
 export function generateFriendCode() {
-  return generateCode('TOCA', 4);
+  return generateCode('TOCA', 6);
 }
 
 export function generateRoomCode() {

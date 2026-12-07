@@ -21,6 +21,7 @@ import { computeStudyRoomChoreography, GUEST_STATION_META } from '../src/study-s
 
 const require = createRequire(import.meta.url);
 const storage = require('../src/storage.js');
+const { createUpdaterController } = require('../src/updater.js');
 
 test('locales PT-BR and EN have identical keys', () => {
   const ptKeys = Object.keys(PT_BR).sort();
@@ -211,4 +212,65 @@ test('1h focus milestone grants +50 bonus coins once across 60 accumulated minut
   const r3 = storage.recordFocusSession(st, { minutes: 25, completed: true, task: 'Three' });
   assert.equal(r3.firstHourUnlocked, false);
   assert.equal(st.economy.coins, 25 + 35 + 50 + 25);
+});
+
+test('Sprint 3 client checks: veteran save migration, dock/notes, mid-slot station stability, WS pomo delta, and portable updater', () => {
+  // Veteran migration marks firstHourClaimed=true if totalFocusMinutes >= 60
+  const vet = storage.deepMergeDefaults({
+    economy: { coins: 120, totalFocusMinutes: 90, completedSessions: 3, partialSessions: 0 },
+    settings: { dockOpen: true, dockTab: 'split' },
+    notes: '- Estudar física',
+  });
+  assert.equal(vet.economy.milestones.firstHourClaimed, true);
+  assert.equal(vet.settings.dockOpen, true);
+  assert.equal(vet.settings.dockTab, 'split');
+  assert.equal(vet.notes, '- Estudar física');
+
+  // Mid-slot guest join preserves existing guest stations
+  const midSlot = computeStudyRoomChoreography({
+    roomCode: 'SALA-TEST1234',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: ['user-a', 'user-new'],
+    isFocusing: false,
+    prevGuestStations: { 'user-a': 'bed_edge' },
+  });
+  assert.equal(midSlot.guests['user-a'].stationId, 'bed_edge');
+  assert.notEqual(midSlot.guests['user-new'].stationId, 'bed_edge');
+
+  // StudyRoomClient handles 'pong' and 'pomo' delta
+  let deltaSeen = null;
+  const client = new StudyRoomClient({
+    onPomoDelta: (msg) => {
+      deltaSeen = msg;
+    },
+  });
+  client.handleIncoming('pong');
+  assert.equal(deltaSeen, null);
+  client.handleIncoming(JSON.stringify({ type: 'pomo', pomo: { running: true, phase: 'focus' } }));
+  assert.equal(deltaSeen.pomo.running, true);
+
+  // Portable updater reports state:'portable' and onBeforeInstall fires on quitAndInstall
+  const portableCtrl = createUpdaterController({
+    app: { isPackaged: true, getVersion: () => '0.2.0' },
+    pkg: { version: '0.2.0', build: { publish: [{ provider: 'github', owner: 'devxande', repo: 'toca-foco' }] } },
+    isPortable: true,
+  });
+  assert.equal(portableCtrl.getStatus().state, 'portable');
+
+  let beforeInstallCalled = false;
+  let quitInstalled = false;
+  const nsisCtrl = createUpdaterController({
+    app: { isPackaged: true, getVersion: () => '0.2.0' },
+    pkg: { version: '0.2.0', build: { publish: [{ provider: 'github', owner: 'devxande', repo: 'toca-foco' }] } },
+    isPortable: false,
+    onBeforeInstall: () => { beforeInstallCalled = true; },
+    updaterImpl: {
+      on: () => {},
+      quitAndInstall: () => { quitInstalled = true; },
+    },
+  });
+  assert.equal(nsisCtrl.quitAndInstall(), true);
+  assert.equal(beforeInstallCalled, true);
+  assert.equal(quitInstalled, true);
 });

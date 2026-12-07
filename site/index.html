@@ -6,23 +6,21 @@
   <title>Toca Foco — Seu cantinho lo-fi 3D para estudar e focar</title>
   <meta
     name="description"
-    content="Toca Foco é um app desktop cozy de Pomodoro em 3D isométrico pixel-art com companheiros que evoluem, lo-fi integrado, salas compartilhadas e widget compacto."
+    content="Toca Foco é um beta gratuito para Windows de Pomodoro em 3D isométrico com salas compartilhadas ao vivo, pets que evoluem sem punição, bloco de notas acoplável e lo-fi integrado."
   />
   <meta name="theme-color" content="#0b0e18" />
   <meta property="og:title" content="Toca Foco — Seu cantinho lo-fi 3D para focar" />
   <meta
     property="og:description"
-    content="Pomodoro aconchegante em 3D isométrico pixel-art com gato, planta e cachorro que evoluem, 10 faixas lo-fi CC0, mixer ambiente e salas de estudo."
+    content="Beta gratuito para Windows: quarto 3D isométrico para estudar junto em salas ao vivo, evoluir pets e planta sem punição, usar 100% offline e misturar 10 faixas lo-fi CC0."
   />
   <meta property="og:type" content="website" />
-  <meta property="og:image" content="icon.png" />
+  <meta property="og:image" content="https://toca-foco.pages.dev/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://toca-foco.pages.dev/og-card.png" />
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap"
-    rel="stylesheet"
-  />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -38,6 +36,7 @@
 
       <nav class="nav-links" aria-label="Navegação principal">
         <a class="nav-link" href="#features" data-i18n="nav.features">Recursos</a>
+        <a class="nav-link" href="#faq" data-i18n="nav.faq">FAQ</a>
         <a class="nav-link" href="#download" data-i18n="nav.download">Download</a>
         <a class="nav-link" href="privacy.html" data-i18n="nav.privacy">Privacidade</a>
         <a class="nav-link" href="terms.html" data-i18n="nav.terms">Termos</a>
@@ -48,7 +47,7 @@
           <button type="button" class="lang-btn is-active" data-lang="pt" aria-pressed="true">PT-BR</button>
           <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
         </div>
-        <a class="btn btn-secondary btn-sm" href="https://github.com/DevXande/toca-foco" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">
           GitHub
         </a>
       </div>
@@ -62,9 +61,9 @@
           <div class="hero-meta-row">
             <span class="pill-badge">
               <span class="pill-dot" aria-hidden="true"></span>
-              <span data-i18n="hero.badge">Desktop Windows • Cozy Pomodoro 3D</span>
+              <span data-i18n="hero.badge">Beta gratuito para Windows • Cozy Pomodoro 3D</span>
             </span>
-            <span class="version-chip" id="version-chip">v0.1.0</span>
+            <span class="version-chip" id="version-chip">Beta</span>
           </div>
 
           <h1 data-i18n="hero.titleHtml">
@@ -72,7 +71,7 @@
           </h1>
 
           <p class="hero-lead" data-i18n="hero.lead">
-            Um quarto 3D isométrico em pixel-art na sua área de trabalho. Complete ciclos Pomodoro, evolua seu gato, planta e cachorro, misture som de chuva com lo-fi e estude junto com amigos.
+            Um quarto 3D isométrico na sua área de trabalho. Estude ao vivo com amigos, evolua pets e planta sem punições, anote no bloco acoplável e misture chuva com lo-fi — 100% funcional offline.
           </p>
 
           <div class="download-box">
@@ -80,50 +79,73 @@
               <a
                 id="btn-download-installer"
                 class="btn btn-primary"
-                href="https://github.com/DevXande/toca-foco/releases/latest"
+                href="https://github.com/devxande/toca-foco/releases/latest/download/Toca-Foco-Setup.exe"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <span aria-hidden="true">⬇</span>
-                <span id="installer-label" data-i18n="download.installerFallback">Baixar para Windows (.exe)</span>
+                <span id="installer-label" data-i18n="download.installerFallback">Baixar Instalador (.exe)</span>
               </a>
 
               <a
                 id="btn-download-portable"
                 class="btn btn-secondary"
-                href="https://github.com/DevXande/toca-foco/releases/latest"
+                href="https://github.com/devxande/toca-foco/releases/latest/download/Toca-Foco-Portable.exe"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <span aria-hidden="true">📦</span>
-                <span id="portable-label" data-i18n="download.portableFallback">Versão Portátil / Releases</span>
+                <span id="portable-label" data-i18n="download.portableFallback">Versão Portátil (.exe)</span>
               </a>
             </div>
 
+            <div class="mobile-remind-wrap">
+              <button type="button" id="btn-mobile-remind" class="btn btn-secondary mobile-remind-btn">
+                <span aria-hidden="true">💻</span>
+                <span data-i18n="download.mobileRemind">Me lembre no PC</span>
+              </button>
+              <p class="mobile-remind-feedback" id="mobile-remind-feedback" aria-live="polite"></p>
+            </div>
+
             <p class="download-status">
-              <span id="release-status-text" data-i18n="download.checking">
-                Verificando última versão no GitHub Releases...
+              <span id="release-status-text" data-i18n="download.betaNote">
+                Download direto do beta para Windows • Veja histórico e notas de atualização:
               </span>
               <a
-                href="https://github.com/DevXande/toca-foco/releases/latest"
+                id="release-link"
+                href="https://github.com/devxande/toca-foco/releases"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-i18n="download.allReleases"
               >
-                Ver todas as versões →
+                Releases e atualizações →
               </a>
             </p>
+            <p class="download-sha" id="release-sha" hidden></p>
+
+            <div class="smartscreen-notice">
+              <div class="smartscreen-reqs">
+                <span data-i18n="download.reqOs">Windows 10/11 (64-bit)</span>
+                <span aria-hidden="true">•</span>
+                <span data-i18n="download.reqSize">~150 MB</span>
+                <span aria-hidden="true">•</span>
+                <span data-i18n="download.reqType">Beta gratuito para Windows</span>
+              </div>
+              <p class="smartscreen-tip" data-i18n="download.smartScreenHtml">
+                O Windows pode mostrar SmartScreen no beta sem assinatura: clique em <strong>Mais informações → Executar assim mesmo</strong>.
+              </p>
+            </div>
           </div>
         </div>
 
-        <aside class="diorama-card" id="diorama-card" data-mood="night" aria-label="Prévia interativa do quarto Toca Foco">
+        <aside class="diorama-card" id="diorama-card" data-mood="night" data-view="real" aria-label="Prévia do quarto Toca Foco">
           <div class="diorama-topbar">
             <div class="window-dots" aria-hidden="true">
               <span class="window-dot"></span>
               <span class="window-dot"></span>
               <span class="window-dot"></span>
             </div>
-            <span class="diorama-title" data-i18n="diorama.title">TOCA FOCO • DIORAMA AO VIVO</span>
+            <span class="diorama-title" data-i18n="diorama.title">TOCA FOCO • QUARTO 3D</span>
             <button
               type="button"
               class="audio-toggle"
@@ -137,7 +159,36 @@
             </button>
           </div>
 
+          <div class="preview-tabs" role="tablist" aria-label="Modo de visualização">
+            <button
+              type="button"
+              class="preview-tab is-active"
+              role="tab"
+              data-view="real"
+              aria-selected="true"
+              data-i18n="preview.realTab"
+            >
+              Quarto 3D Real
+            </button>
+            <button
+              type="button"
+              class="preview-tab"
+              role="tab"
+              data-view="interactive"
+              aria-selected="false"
+              data-i18n="preview.interactiveTab"
+            >
+              Prévia Interativa (Lo-Fi)
+            </button>
+          </div>
+
           <div class="canvas-frame">
+            <img
+              id="diorama-screenshot"
+              class="diorama-screenshot"
+              src="screenshots/night.png"
+              alt="Captura real do quarto 3D no Toca Foco no clima Noite"
+            />
             <canvas
               id="diorama-canvas"
               width="240"
@@ -147,14 +198,6 @@
           </div>
 
           <div class="mood-switcher" role="group" aria-label="Clima do quarto">
-            <button type="button" class="mood-btn" data-mood="morning" aria-pressed="false">
-              <span aria-hidden="true">🌤️</span>
-              <span data-i18n="mood.morning">Manhã</span>
-            </button>
-            <button type="button" class="mood-btn" data-mood="sunset" aria-pressed="false">
-              <span aria-hidden="true">🌇</span>
-              <span data-i18n="mood.sunset">Pôr do Sol</span>
-            </button>
             <button type="button" class="mood-btn is-active" data-mood="night" aria-pressed="true">
               <span aria-hidden="true">🌙</span>
               <span data-i18n="mood.night">Noite</span>
@@ -163,7 +206,19 @@
               <span aria-hidden="true">🌧️</span>
               <span data-i18n="mood.rain">Chuva</span>
             </button>
+            <button type="button" class="mood-btn" data-mood="morning" aria-pressed="false">
+              <span aria-hidden="true">🌤️</span>
+              <span data-i18n="mood.morning">Manhã</span>
+            </button>
+            <button type="button" class="mood-btn" data-mood="sunset" aria-pressed="false">
+              <span aria-hidden="true">🌇</span>
+              <span data-i18n="mood.sunset">Tarde</span>
+            </button>
           </div>
+
+          <p class="real-caption" data-i18n="preview.realCaption">
+            Capturas reais do app desktop • Alterne para Prévia Interativa para testar o timer e o synth lo-fi.
+          </p>
 
           <div class="pomo-bar">
             <div class="pomo-readout">
@@ -186,6 +241,30 @@
       </div>
     </section>
 
+    <section class="community-section" aria-label="Comunidade em Foco">
+      <div class="container">
+        <div class="community-strip">
+          <div class="community-copy">
+            <span class="section-eyebrow" style="margin-bottom: 2px;" data-i18n="community.eyebrow">COMUNIDADE EM FOCO</span>
+            <h2 class="community-title" data-i18n="community.title">Estudantes focando juntos pelo mundo</h2>
+            <p class="community-sub" id="community-sub" data-i18n="community.loading">
+              Conectando ao cantinho coletivo para buscar horas e estudantes acumulados...
+            </p>
+          </div>
+          <div class="community-metrics" id="community-metrics" hidden>
+            <div class="community-stat">
+              <strong id="community-hours">—</strong>
+              <span data-i18n="community.hoursLabel">horas em foco</span>
+            </div>
+            <div class="community-stat">
+              <strong id="community-students">—</strong>
+              <span data-i18n="community.studentsLabel">estudantes</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="features">
       <div class="container">
         <div class="section-header">
@@ -197,44 +276,93 @@
         </div>
 
         <div class="bento-grid">
-          <!-- Feature 1 -->
+          <!-- Feature 1: Live 3D Study Rooms -->
           <article class="bento-card bento-wide">
             <div>
               <div class="bento-icon-row">
-                <div class="bento-icon" aria-hidden="true">🪴</div>
-                <span class="bento-tag" data-i18n="bento.f1.tag">3D Isométrico + Evolução</span>
+                <div class="bento-icon" aria-hidden="true">🛋️</div>
+                <span class="bento-tag" data-i18n="bento.f1.tag">Social ao Vivo</span>
               </div>
-              <h3 style="margin-top: 16px;" data-i18n="bento.f1.title">Quarto 3D Isométrico &amp; Companheiros que Evoluem</h3>
+              <h3 style="margin-top: 16px;" data-i18n="bento.f1.title">Estude junto ao vivo em salas 3D</h3>
               <p data-i18n="bento.f1.desc">
-                Cada minuto focado alimenta seu cantinho. Desbloqueie decorações e veja seu gato, sua planta e seu cachorro passarem por novos estágios conforme sua constância cresce.
+                Entre em salas compartilhadas com avatares sincronizados, chat moderado em tempo real e Pomodoro guiado pelo host — ideal para sessões em grupo ou visitas ao quarto 3D de amigos.
+              </p>
+            </div>
+
+            <div class="social-room-preview">
+              <div class="avatar-stack">
+                <span class="pixel-avatar a1" aria-hidden="true">🦊</span>
+                <span class="pixel-avatar a2" aria-hidden="true">🐱</span>
+                <span class="pixel-avatar a3" aria-hidden="true">🐻</span>
+                <span style="font-size: 0.82rem; color: var(--text-secondary);" data-i18n="bento.f1.live">Avatares + chat + Pomodoro do host</span>
+              </div>
+              <span class="room-code-pill">SALA-8K4M2P9Q</span>
+            </div>
+          </article>
+
+          <!-- Feature 2: Evolving Pets & Plant (Zero Punishment) -->
+          <article class="bento-card bento-narrow">
+            <div>
+              <div class="bento-icon-row">
+                <div class="bento-icon" aria-hidden="true">🪴</div>
+                <span class="bento-tag" data-i18n="bento.f2.tag">Zero Punição</span>
+              </div>
+              <h3 style="margin-top: 16px;" data-i18n="bento.f2.title">Pets &amp; planta que evoluem com seu foco</h3>
+              <p data-i18n="bento.f2.desc">
+                Seu gato, planta e cachorro evoluem com cada minuto focado — sem punição por pausas, com dias de descanso e modo férias para respeitar seu ritmo.
               </p>
             </div>
 
             <div class="companion-strip">
               <div class="companion-chip">
-                <strong>🐱 <span data-i18n="bento.f1.cat">Gato Soneca</span></strong>
-                <span data-i18n="bento.f1.catSub">Ronrona durante ciclos ativos</span>
+                <strong>🐱 <span data-i18n="bento.f2.cat">Gato</span></strong>
+                <span data-i18n="bento.f2.catSub">Evolui com seu foco</span>
               </div>
               <div class="companion-chip">
-                <strong>🌱 <span data-i18n="bento.f1.plant">Planta Broto</span></strong>
-                <span data-i18n="bento.f1.plantSub">Cresce a cada Pomodoro</span>
+                <strong>🌱 <span data-i18n="bento.f2.plant">Planta</span></strong>
+                <span data-i18n="bento.f2.plantSub">Não murcha nas pausas</span>
               </div>
               <div class="companion-chip">
-                <strong>🐶 <span data-i18n="bento.f1.dog">Cachorro Fiel</span></strong>
-                <span data-i18n="bento.f1.dogSub">Comemora suas metas</span>
+                <strong>🐶 <span data-i18n="bento.f2.dog">Modo Férias</span></strong>
+                <span data-i18n="bento.f2.dogSub">Dias de descanso livres</span>
               </div>
             </div>
           </article>
 
-          <!-- Feature 2 -->
+          <!-- Feature 3: 100% Offline + Dockable Notepad -->
           <article class="bento-card bento-narrow">
             <div>
               <div class="bento-icon-row">
-                <div class="bento-icon" aria-hidden="true">🎧</div>
-                <span class="bento-tag" data-i18n="bento.f2.tag">Áudio Integrado</span>
+                <div class="bento-icon" aria-hidden="true">📝</div>
+                <span class="bento-tag" data-i18n="bento.f3.tag">Save Local</span>
               </div>
-              <h3 style="margin-top: 16px;" data-i18n="bento.f2.title">10 Faixas Lo-Fi CC0 + YouTube/Spotify + Mixer Ambiente</h3>
-              <p data-i18n="bento.f2.desc">
+              <h3 style="margin-top: 16px;" data-i18n="bento.f3.title">100% funcional offline sem conta + Bloco de Notas acoplável</h3>
+              <p data-i18n="bento.f3.desc">
+                Use todo o Pomodoro, progressão de pets e decorações localmente sem criar conta. Anote tarefas e ideias rápidas direto no bloco de notas acoplável ao cantinho.
+              </p>
+            </div>
+
+            <div class="notepad-preview" aria-hidden="true">
+              <div class="notepad-header">
+                <span data-i18n="bento.f3.noteTitle">Notas da Sessão</span>
+                <span data-i18n="bento.f3.noteBadge">Offline</span>
+              </div>
+              <ul class="notepad-lines">
+                <li><span class="notepad-check">[x]</span> <span data-i18n="bento.f3.note1">Revisar resumo sem distrações</span></li>
+                <li><span class="notepad-check">[ ]</span> <span data-i18n="bento.f3.note2">2 ciclos Pomodoro antes da pausa</span></li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- Feature 4: 10 CC0 Lo-Fi Tracks + YouTube/Spotify + Ambient Mixer -->
+          <article class="bento-card bento-wide">
+            <div>
+              <div class="bento-icon-row">
+                <div class="bento-icon" aria-hidden="true">🎧</div>
+                <span class="bento-tag" data-i18n="bento.f4.tag">Áudio Integrado</span>
+              </div>
+              <h3 style="margin-top: 16px;" data-i18n="bento.f4.title">10 Faixas Lo-Fi CC0 + YouTube/Spotify + Mixer Ambiente</h3>
+              <p data-i18n="bento.f4.desc">
                 Ouça 10 músicas lo-fi livres (CC0) offline ou conecte suas playlists do YouTube e Spotify, combinando camadas independentes de chuva, lareira e cafeteria.
               </p>
             </div>
@@ -246,73 +374,56 @@
                 <span>78%</span>
               </div>
               <div class="mixer-row">
-                <span data-i18n="bento.f2.rain">Chuva</span>
+                <span data-i18n="bento.f4.rain">Chuva</span>
                 <div class="mixer-track"><div class="mixer-fill sage" style="width: 55%;"></div></div>
                 <span>55%</span>
               </div>
               <div class="mixer-row">
-                <span data-i18n="bento.f2.fire">Lareira</span>
+                <span data-i18n="bento.f4.fire">Lareira</span>
                 <div class="mixer-track"><div class="mixer-fill lav" style="width: 35%;"></div></div>
                 <span>35%</span>
               </div>
             </div>
           </article>
+        </div>
+      </div>
+    </section>
 
-          <!-- Feature 3 -->
-          <article class="bento-card bento-narrow">
-            <div>
-              <div class="bento-icon-row">
-                <div class="bento-icon" aria-hidden="true">🛋️</div>
-                <span class="bento-tag" data-i18n="bento.f3.tag">Social Opcional</span>
-              </div>
-              <h3 style="margin-top: 16px;" data-i18n="bento.f3.title">Salas Compartilhadas &amp; Visitas em 3D</h3>
-              <p data-i18n="bento.f3.desc">
-                Prefere estudar acompanhado? Visite o quarto 3D de amigos ou entre em salas compartilhadas com avatares sincronizados e sessões de foco em grupo — sem perder a privacidade do save local.
-              </p>
-            </div>
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow" data-i18n="faq.eyebrow">PERGUNTAS FREQUENTES</span>
+          <h2 data-i18n="faq.heading">Dúvidas rápidas antes de baixar</h2>
+        </div>
 
-            <div class="social-room-preview">
-              <div class="avatar-stack">
-                <span class="pixel-avatar a1" aria-hidden="true">🦊</span>
-                <span class="pixel-avatar a2" aria-hidden="true">🐱</span>
-                <span class="pixel-avatar a3" aria-hidden="true">🐻</span>
-                <span style="font-size: 0.82rem; color: var(--text-secondary);" data-i18n="bento.f3.live">3 focando agora</span>
-              </div>
-              <span class="room-code-pill">#LOFI-NIGHT</span>
+        <div class="faq-grid">
+          <details class="faq-item" open>
+            <summary data-i18n="faq.q1">O Toca Foco é gratuito?</summary>
+            <div class="faq-answer" data-i18n="faq.a1">
+              Sim! É um beta gratuito para Windows, sem anúncios, sem assinaturas e sem venda de dados.
             </div>
-          </article>
+          </details>
 
-          <!-- Feature 4 -->
-          <article class="bento-card bento-wide">
-            <div>
-              <div class="bento-icon-row">
-                <div class="bento-icon" aria-hidden="true">🪟</div>
-                <span class="bento-tag" data-i18n="bento.f4.tag">Sempre Discreto</span>
-              </div>
-              <h3 style="margin-top: 16px;" data-i18n="bento.f4.title">Widget Compacto (1x / 2x / 3x / Mini) &amp; Modo Bandeja</h3>
-              <p data-i18n="bento.f4.desc">
-                Redimensione o cantinho com um clique entre os modos 1x, 2x, 3x ou barra Mini sempre no topo, ou recolha direto para a bandeja do sistema (tray) mantendo o timer e a música rodando.
-              </p>
+          <details class="faq-item">
+            <summary data-i18n="faq.q2">Precisa criar conta para usar?</summary>
+            <div class="faq-answer" data-i18n="faq.a2">
+              Não. O app é 100% funcional offline sem conta — seu progresso fica salvo no seu PC. A conta Social é opcional apenas para salas 3D ao vivo e visitas de amigos.
             </div>
+          </details>
 
-            <div>
-              <div class="widget-sizes" role="group" aria-label="Prévia de tamanho do widget">
-                <button type="button" class="size-pill" data-size="1x">1x</button>
-                <button type="button" class="size-pill is-active" data-size="2x">2x</button>
-                <button type="button" class="size-pill" data-size="3x">3x</button>
-                <button type="button" class="size-pill" data-size="mini">Mini</button>
-              </div>
-              <div class="widget-stage">
-                <div class="widget-mockup" id="widget-mockup" data-size="2x">
-                  <span>🌙</span>
-                  <span>24:12</span>
-                </div>
-                <span style="font-size: 0.82rem; color: var(--text-muted);" id="widget-size-desc" data-i18n="bento.f4.desc2x">
-                  2x • Ideal ao lado do editor ou navegador
-                </span>
-              </div>
+          <details class="faq-item">
+            <summary data-i18n="faq.q3">Funciona no Mac ou Linux?</summary>
+            <div class="faq-answer" data-i18n="faq.a3">
+              No momento, os builds oficiais do beta são apenas para Windows 10/11 (64-bit). Você pode acompanhar o código aberto e novidades no GitHub.
             </div>
-          </article>
+          </details>
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q4">Por que aparece aviso do Windows SmartScreen?</summary>
+            <div class="faq-answer" data-i18n="faq.a4Html">
+              Como o beta ainda não possui certificado comercial de assinatura digital, o Windows pode exibir o SmartScreen. Clique em <strong>Mais informações → Executar assim mesmo</strong>.
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -322,17 +433,17 @@
         <div>
           <h2 data-i18n="cta.title">Pronto para acender a luminária?</h2>
           <p data-i18n="cta.desc">
-            Gratuito, leve e feito com carinho para quem estuda, programa ou lê até tarde. Baixe o instalador ou a versão portátil no GitHub Releases.
+            Beta gratuito para Windows, leve e feito com carinho para quem estuda, programa ou lê até tarde. Baixe o instalador direto ou a versão portátil.
           </p>
         </div>
         <a
           class="btn btn-primary"
-          href="https://github.com/DevXande/toca-foco/releases/latest"
+          href="https://github.com/devxande/toca-foco/releases/latest/download/Toca-Foco-Setup.exe"
           target="_blank"
           rel="noopener noreferrer"
           data-i18n="cta.button"
         >
-          Ir para GitHub Releases →
+          Baixar Beta para Windows →
         </a>
       </div>
     </section>
@@ -342,13 +453,13 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <img src="icon.png" alt="" width="26" height="26" />
-        <span data-i18n="footer.copy">Toca Foco • Feito para noites tranquilas de foco.</span>
+        <span data-i18n="footer.copy">Toca Foco • Beta gratuito para Windows para noites tranquilas de foco.</span>
       </div>
 
       <div class="footer-links">
         <a href="privacy.html" data-i18n="footer.privacy">Política de Privacidade (LGPD)</a>
         <a href="terms.html" data-i18n="footer.terms">Termos de Uso</a>
-        <a href="https://github.com/DevXande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
       </div>
     </div>

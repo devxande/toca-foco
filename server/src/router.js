@@ -33,84 +33,16 @@ function logEvent(event, extra = {}) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), event, ...extra }));
 }
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
-
-function htmlResponse(html, status = 200) {
-  return new Response(html, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
-
-const PRIVACY_HTML = `<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Política de Privacidade (LGPD) — Toca Foco</title>
-<style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#141122;color:#f6efe9;margin:0;padding:32px 18px;line-height:1.6;}
-  main{max-width:740px;margin:0 auto;background:#1e1930;border:1px solid rgba(255,184,92,.25);border-radius:14px;padding:28px;}
-  h1,h2{color:#ffb85c;margin-top:1.2em;} h1{margin-top:0;}
-  a{color:#ffdca8;} code{background:rgba(255,255,255,.08);padding:2px 6px;border-radius:5px;}
-</style>
-</head>
-<body>
-<main>
-  <h1>Política de Privacidade (LGPD) — Toca Foco</h1>
-  <p>O <strong>Toca Foco</strong> funciona prioritariamente no seu computador com save local em arquivo JSON. O recurso <strong>Social</strong> (amigos, visitas 3D e salas de estudo) é totalmente opcional.</p>
-  <h2>1. Dados coletados na conta Social</h2>
-  <ul>
-    <li><strong>Cadastro:</strong> e-mail, apelido, hash PBKDF2 da senha (nunca guardamos a senha em texto puro) e snapshot decorativo do seu quarto 3D.</li>
-    <li><strong>Uso das salas:</strong> status online/foco temporário, mensagens de chat (limitadas às últimas 80 por sala) e denúncias de moderação enviadas voluntariamente.</li>
-  </ul>
-  <h2>2. Recuperação de senha e e-mails</h2>
-  <p>Ao solicitar redefinição de senha, geramos um código de 6 dígitos com validade de 15 minutos armazenado apenas em hash SHA-256. Não enviamos marketing nem vendemos seus dados.</p>
-  <h2>3. Exclusão e direitos do titular (LGPD)</h2>
-  <p>Você pode apagar permanentemente sua conta e todos os dados vinculados a qualquer momento dentro do aplicativo em <strong>Social → Excluir minha conta</strong> (<code>DELETE /api/me</code>), ou escrevendo para <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>.</p>
-  <p><a href="/terms">Ler Termos de Uso</a></p>
-</main>
-</body>
-</html>`;
-
-const TERMS_HTML = `<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Termos de Uso — Toca Foco</title>
-<style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#141122;color:#f6efe9;margin:0;padding:32px 18px;line-height:1.6;}
-  main{max-width:740px;margin:0 auto;background:#1e1930;border:1px solid rgba(255,184,92,.25);border-radius:14px;padding:28px;}
-  h1,h2{color:#ffb85c;margin-top:1.2em;} h1{margin-top:0;}
-  a{color:#ffdca8;}
-</style>
-</head>
-<body>
-<main>
-  <h1>Termos de Uso — Toca Foco</h1>
-  <p>Ao usar o aplicativo desktop <strong>Toca Foco</strong> e os recursos opcionais de Social, você concorda com as regras abaixo.</p>
-  <h2>1. Conduta nas Salas de Estudo</h2>
-  <p>É proibido assédio, spam, conteúdo ilegal ou abuso no chat das salas compartilhadas. Usuários podem bloquear e denunciar mensagens diretamente pela interface.</p>
-  <h2>2. Disponibilidade</h2>
-  <p>Os recursos locais funcionam offline sem dependência de servidor. Os recursos sociais são fornecidos como estão e podem passar por manutenção.</p>
-  <h2>3. Contato</h2>
-  <p>Dúvidas ou solicitações: <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>.</p>
-  <p><a href="/privacy">Ler Política de Privacidade</a></p>
-</main>
-</body>
-</html>`;
 
 async function readJsonBody(request) {
   const lenHeader = Number(request.headers.get('content-length') || 0);
@@ -169,22 +101,25 @@ function getClientIp(request) {
 }
 
 async function checkRateLimit(db, bucket, limit, windowMs, nowMs = Date.now()) {
-  const row = await db.prepare('SELECT count, reset_at FROM rate_limits WHERE bucket = ?').bind(bucket).first();
-  if (!row || Number(row.reset_at) <= nowMs) {
-    const nextReset = nowMs + windowMs;
-    await db.prepare(
-      `INSERT INTO rate_limits (bucket, count, reset_at) VALUES (?, 1, ?)
-       ON CONFLICT(bucket) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
-    ).bind(bucket, nextReset).run();
-    return { allowed: true };
+  const nextReset = nowMs + windowMs;
+  const row = await db.prepare(
+    `INSERT INTO rate_limits (bucket, count, reset_at) VALUES (?, 1, ?)
+     ON CONFLICT(bucket) DO UPDATE SET
+       count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+     RETURNING count, reset_at`
+  ).bind(bucket, nextReset, nowMs, nowMs).first();
+
+  if (Math.random() < 0.01) {
+    await db.prepare('DELETE FROM rate_limits WHERE reset_at < ?').bind(nowMs).run().catch(() => {});
   }
-  if (Number(row.count) >= limit) {
+
+  if (row && Number(row.count) > limit) {
     return {
       allowed: false,
       retryAfterSec: Math.max(1, Math.ceil((Number(row.reset_at) - nowMs) / 1000)),
     };
   }
-  await db.prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket = ?').bind(bucket).run();
   return { allowed: true };
 }
 
@@ -198,11 +133,17 @@ async function requireUser(request, env) {
     return { errorResp: jsonResponse({ error: 'unauthorized' }, 401) };
   }
   const user = await env.DB.prepare(
-    'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing FROM users WHERE id = ?'
+    'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, token_version, suspended_at FROM users WHERE id = ?'
   ).bind(claims.sub).first();
 
   if (!user) {
     return { errorResp: jsonResponse({ error: 'unauthorized' }, 401) };
+  }
+  if (Number(claims.tv ?? 0) !== Number(user.token_version || 0)) {
+    return { errorResp: jsonResponse({ error: 'unauthorized' }, 401) };
+  }
+  if (user.suspended_at) {
+    return { errorResp: jsonResponse({ error: 'account_suspended' }, 403) };
   }
   return { user };
 }
@@ -239,15 +180,32 @@ export async function handleApiRequest(request, env) {
     return jsonResponse({ ok: true, service: 'toca-foco-api' });
   }
   if (request.method === 'GET' && (path === '/privacy' || path === '/privacy.html')) {
-    return htmlResponse(PRIVACY_HTML);
+    return Response.redirect('https://toca-foco.pages.dev/privacy.html', 301);
   }
   if (request.method === 'GET' && (path === '/terms' || path === '/terms.html')) {
-    return htmlResponse(TERMS_HTML);
+    return Response.redirect('https://toca-foco.pages.dev/terms.html', 301);
   }
 
   if (!env || !env.DB || !env.JWT_SECRET) {
     logEvent('config_error', { hasDb: Boolean(env?.DB), hasJwtSecret: Boolean(env?.JWT_SECRET) });
     return jsonResponse({ error: 'server_misconfigured' }, 500);
+  }
+
+  // GET /api/stats/community (public aggregate metrics)
+  if (request.method === 'GET' && path === '/api/stats/community') {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS members,
+              COALESCE(SUM(CAST(COALESCE(json_extract(room_json, '$.totalFocusMinutes'), 0) AS INTEGER)), 0) AS total_focus_minutes
+       FROM users`
+    ).first();
+    const totalFocusMinutes = Math.max(0, Number(row?.total_focus_minutes) || 0);
+    const totalFocusHours = Math.floor(totalFocusMinutes / 60);
+    const members = Math.max(0, Number(row?.members) || 0);
+    return jsonResponse(
+      { ok: true, totalFocusMinutes, totalFocusHours, members },
+      200,
+      { 'Cache-Control': 'public, max-age=300' }
+    );
   }
 
   // GET /api/rooms/:code/ws (authenticated via short-lived aud:'ws' ticket)
@@ -264,10 +222,16 @@ export async function handleApiRequest(request, env) {
     }
 
     const currentUser = await env.DB.prepare(
-      'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing FROM users WHERE id = ?'
+      'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, token_version, suspended_at FROM users WHERE id = ?'
     ).bind(claims.sub).first();
     if (!currentUser) {
       return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+    if (Number(claims.tv ?? 0) !== Number(currentUser.token_version || 0)) {
+      return jsonResponse({ error: 'unauthorized' }, 401);
+    }
+    if (currentUser.suspended_at) {
+      return jsonResponse({ error: 'account_suspended' }, 403);
     }
 
     const hostRow = await env.DB.prepare(
@@ -346,7 +310,7 @@ export async function handleApiRequest(request, env) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
     ).bind(id, email, hashHex, saltHex, nickname, friendCode, JSON.stringify(room), nowIso, nowIso, nowIso).run();
 
-    const token = await signJwt({ sub: id }, env.JWT_SECRET);
+    const token = await signJwt({ sub: id, tv: 0 }, env.JWT_SECRET);
     logEvent('auth_timing', { route: '/api/auth/register', pbkdf2Ms });
     logEvent('auth_register', { userId: id, friendCode });
     return jsonResponse({
@@ -363,12 +327,18 @@ export async function handleApiRequest(request, env) {
     const email = String(data.email || '').trim().toLowerCase();
     const password = String(data.password || '');
 
-    const ipLimit = await checkRateLimit(env.DB, `login:ip:${getClientIp(request)}`, 10, 15 * 60_000);
+    const ip = getClientIp(request);
+    const ipLimit = await checkRateLimit(env.DB, `login:ip:${ip}`, 10, 15 * 60_000);
     if (!ipLimit.allowed) {
       return jsonResponse({ error: 'rate_limited', retryAfterSec: ipLimit.retryAfterSec }, 429);
     }
     if (email) {
-      const emailLimit = await checkRateLimit(env.DB, `login:email:${email}`, 10, 15 * 60_000);
+      const emailHash = await sha256Hex(email);
+      const ipEmailLimit = await checkRateLimit(env.DB, `login:ip_email:${ip}:${emailHash}`, 10, 15 * 60_000);
+      if (!ipEmailLimit.allowed) {
+        return jsonResponse({ error: 'rate_limited', retryAfterSec: ipEmailLimit.retryAfterSec }, 429);
+      }
+      const emailLimit = await checkRateLimit(env.DB, `login:email:${emailHash}`, 30, 15 * 60_000);
       if (!emailLimit.allowed) {
         return jsonResponse({ error: 'rate_limited', retryAfterSec: emailLimit.retryAfterSec }, 429);
       }
@@ -379,7 +349,7 @@ export async function handleApiRequest(request, env) {
     }
 
     const user = await env.DB.prepare(
-      'SELECT id, email, password_hash, password_salt, nickname, friend_code, room_json, updated_at, last_seen_at, is_focusing FROM users WHERE email = ?'
+      'SELECT id, email, password_hash, password_salt, nickname, friend_code, room_json, updated_at, last_seen_at, is_focusing, token_version, suspended_at FROM users WHERE email = ?'
     ).bind(email).first();
 
     const pbkdf2Start = performance.now();
@@ -391,12 +361,15 @@ export async function handleApiRequest(request, env) {
     if (!user || !passwordOk) {
       return jsonResponse({ error: 'invalid_credentials' }, 401);
     }
+    if (user.suspended_at) {
+      return jsonResponse({ error: 'account_suspended' }, 403);
+    }
 
     const nowIso = new Date().toISOString();
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(nowIso, user.id).run();
     user.last_seen_at = nowIso;
 
-    const token = await signJwt({ sub: user.id }, env.JWT_SECRET);
+    const token = await signJwt({ sub: user.id, tv: Number(user.token_version) || 0 }, env.JWT_SECRET);
     logEvent('auth_login', { userId: user.id });
     const pub = formatPublicProfile(user);
     return jsonResponse({
@@ -426,11 +399,13 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'invalid_email' }, 400);
     }
 
-    const emailLimit = await checkRateLimit(env.DB, `forgot:email:${email}`, 3, 15 * 60_000);
+    const emailHash = await sha256Hex(email);
+    const emailLimit = await checkRateLimit(env.DB, `forgot:email:${emailHash}`, 3, 15 * 60_000);
     if (!emailLimit.allowed) {
       return jsonResponse({ error: 'rate_limited', retryAfterSec: emailLimit.retryAfterSec }, 429);
     }
 
+    const locale = typeof data.locale === 'string' ? data.locale.trim().slice(0, 16) : 'pt-BR';
     const deliveryConfigured = Boolean(
       env.RESEND_API_KEY || (env.EMAIL && typeof env.EMAIL.send === 'function')
     );
@@ -454,7 +429,7 @@ export async function handleApiRequest(request, env) {
         ).bind(resetId, user.id, codeHash, expiresAt, nowMs),
       ]);
 
-      const sendRes = await sendPasswordResetEmail(env, { to: user.email, nickname: user.nickname, code });
+      const sendRes = await sendPasswordResetEmail(env, { to: user.email, nickname: user.nickname, code, locale });
       logEvent('password_reset_requested', { userId: user.id, provider: sendRes.provider, sent: sendRes.sent });
     }
 
@@ -482,7 +457,8 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'invalid_email' }, 400);
     }
 
-    const emailLimit = await checkRateLimit(env.DB, `reset:email:${email}`, 5, 15 * 60_000);
+    const emailHash = await sha256Hex(email);
+    const emailLimit = await checkRateLimit(env.DB, `reset:email:${emailHash}`, 5, 15 * 60_000);
     if (!emailLimit.allowed) {
       return jsonResponse({ error: 'rate_limited', retryAfterSec: emailLimit.retryAfterSec }, 429);
     }
@@ -501,7 +477,7 @@ export async function handleApiRequest(request, env) {
 
     const nowMs = Date.now();
     const resetRow = await env.DB.prepare(
-      `SELECT id, code_hash, expires_at
+      `SELECT id, code_hash, expires_at, attempts
        FROM password_resets
        WHERE user_id = ? AND used_at IS NULL AND expires_at > ?
        ORDER BY created_at DESC
@@ -509,14 +485,23 @@ export async function handleApiRequest(request, env) {
     ).bind(user.id, nowMs).first();
 
     const codeHash = await sha256Hex(code);
-    if (!resetRow || !constantTimeEqual(resetRow.code_hash, codeHash)) {
+    if (!resetRow) {
+      return jsonResponse({ error: 'invalid_reset_code' }, 400);
+    }
+    if (!constantTimeEqual(resetRow.code_hash, codeHash)) {
+      await env.DB.prepare(
+        `UPDATE password_resets
+         SET attempts = attempts + 1,
+             used_at = CASE WHEN attempts + 1 >= 5 THEN ? ELSE used_at END
+         WHERE id = ?`
+      ).bind(nowMs, resetRow.id).run();
       return jsonResponse({ error: 'invalid_reset_code' }, 400);
     }
 
     const { saltHex, hashHex } = await hashPassword(newPassword);
     const nowIso = new Date().toISOString();
     await env.DB.batch([
-      env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
+      env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?')
         .bind(hashHex, saltHex, nowIso, user.id),
       env.DB.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').bind(nowMs, resetRow.id),
     ]);
@@ -560,7 +545,18 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'invalid_credentials' }, 401);
     }
 
-    await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(currentUser.id).run();
+    const emailHash = await sha256Hex(String(currentUser.email || '').trim().toLowerCase());
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM users WHERE id = ?').bind(currentUser.id),
+      env.DB.prepare('DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?, ?)').bind(
+        `friend_add:user:${currentUser.id}`,
+        `room_create:user:${currentUser.id}`,
+        `report:user:${currentUser.id}`,
+        `login:email:${emailHash}`,
+        `forgot:email:${emailHash}`,
+        `reset:email:${emailHash}`
+      ),
+    ]);
     logEvent('account_deleted', { userId: currentUser.id });
     return jsonResponse({ ok: true });
   }
@@ -636,25 +632,81 @@ export async function handleApiRequest(request, env) {
     const reportedNickname = String(data.reportedNickname || '').trim().slice(0, 24);
     const roomCode = String(data.roomCode || '').trim().toUpperCase().slice(0, 24);
     const messageText = String(data.messageText || '').trim().slice(0, 240);
+    const rawMsgId = data.messageId;
+    const parsedMsgId = rawMsgId !== undefined && rawMsgId !== null && rawMsgId !== '' ? Number(rawMsgId) : null;
+    const messageId = Number.isInteger(parsedMsgId) && parsedMsgId > 0 ? parsedMsgId : null;
     const validReasons = new Set(['spam', 'harassment', 'inappropriate', 'other']);
     const reason = validReasons.has(data.reason) ? data.reason : 'other';
 
-    if (!reportedUserId) {
+    let finalReportedUserId = reportedUserId;
+    let finalReportedNickname = reportedNickname;
+    let finalMessageText = messageText;
+    let finalMessageId = null;
+    let verified = 0;
+
+    if (roomCode && messageId && env.STUDY_ROOM) {
+      try {
+        const stub = env.STUDY_ROOM.getByName(roomCode);
+        const msgResp = await stub.fetch(
+          new Request('https://do.internal/internal/message/' + encodeURIComponent(String(messageId)))
+        );
+        if (msgResp && msgResp.ok) {
+          const payload = await msgResp.json();
+          const msg = payload && payload.message;
+          if (msg && msg.userId) {
+            finalReportedUserId = String(msg.userId).trim().slice(0, 64);
+            finalReportedNickname = String(msg.nickname || '').trim().slice(0, 24);
+            finalMessageText = String(msg.text || '').trim().slice(0, 240);
+            finalMessageId = Number.isInteger(Number(msg.id)) ? Number(msg.id) : messageId;
+            verified = 1;
+          }
+        }
+      } catch {
+        // Fall through to unverified check
+      }
+    }
+
+    if (!finalReportedUserId) {
       return jsonResponse({ error: 'invalid_report' }, 400);
     }
-    if (reportedUserId === currentUser.id) {
+    if (finalReportedUserId === currentUser.id) {
       return jsonResponse({ error: 'cannot_report_self' }, 400);
+    }
+
+    if (!verified) {
+      const targetExists = await env.DB.prepare('SELECT id FROM users WHERE id = ?')
+        .bind(finalReportedUserId).first();
+      if (!targetExists) {
+        return jsonResponse({ error: 'user_not_found' }, 404);
+      }
     }
 
     const id = crypto.randomUUID();
     const nowIso = new Date().toISOString();
     await env.DB.prepare(
-      `INSERT INTO chat_reports (id, reporter_id, reported_user_id, reported_nickname, room_code, message_text, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, currentUser.id, reportedUserId, reportedNickname, roomCode, messageText, reason, nowIso).run();
+      `INSERT INTO chat_reports (id, reporter_id, reported_user_id, reported_nickname, room_code, message_text, message_id, verified, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id,
+      currentUser.id,
+      finalReportedUserId,
+      finalReportedNickname,
+      roomCode,
+      finalMessageText,
+      finalMessageId,
+      verified,
+      reason,
+      nowIso
+    ).run();
 
-    logEvent('chat_report_created', { id, reporterId: currentUser.id, reportedUserId, reason });
-    return jsonResponse({ ok: true, id }, 201);
+    logEvent('chat_report_created', {
+      id,
+      reporterId: currentUser.id,
+      reportedUserId: finalReportedUserId,
+      verified: Boolean(verified),
+      reason,
+    });
+    return jsonResponse({ ok: true, id, verified: Boolean(verified) }, 201);
   }
 
   // GET /api/friends
@@ -874,7 +926,11 @@ export async function handleApiRequest(request, env) {
     if (!roomRow) {
       return jsonResponse({ error: 'room_not_found' }, 404);
     }
-    const ticket = await signJwt({ sub: currentUser.id, room: roomCode, aud: 'ws' }, env.JWT_SECRET, 60);
+    const ticket = await signJwt(
+      { sub: currentUser.id, room: roomCode, aud: 'ws', tv: Number(currentUser.token_version) || 0 },
+      env.JWT_SECRET,
+      60
+    );
     return jsonResponse({ ticket, expiresInSec: 60 });
   }
 

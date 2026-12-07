@@ -19,7 +19,30 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+  background: #171529;
+}
+
+#scene-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+body.dock-open.mode-1x #scene-stage {
+  height: 180px;
+}
+
+body.dock-open.mode-2x #scene-stage {
+  height: 360px;
+}
+
+body.dock-open.mode-3x #scene-stage {
+  height: 540px;
 }
 
 #scene-canvas {
@@ -180,6 +203,76 @@ button {
 .icon-btn.active {
   border-color: rgba(245, 185, 113, 0.5);
   color: #ffdca8;
+}
+
+#btn-pin {
+  opacity: 0.45;
+  transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#btn-pin.active {
+  opacity: 1;
+  background: rgba(245, 185, 113, 0.28);
+  border-color: rgba(255, 206, 120, 0.9);
+  color: #ffe6ab;
+  box-shadow: 0 0 8px rgba(245, 185, 113, 0.45);
+}
+
+/* Collapsible Atmosphere Picker */
+.mood-picker {
+  position: relative;
+  pointer-events: auto;
+}
+
+.pill-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  background: rgba(18, 15, 29, 0.84);
+  border: 1px solid rgba(255, 224, 178, 0.22);
+  border-radius: 7px;
+  color: #ffdca8;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill-trigger:hover {
+  background: rgba(245, 185, 113, 0.18);
+  border-color: rgba(245, 185, 113, 0.45);
+}
+
+.mood-caret {
+  font-size: 8px;
+  opacity: 0.8;
+}
+
+.mood-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 112px;
+  padding: 4px;
+  background: rgba(20, 16, 33, 0.96);
+  border: 1px solid rgba(245, 185, 113, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  z-index: 25;
+}
+
+.mood-popover .pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 7px;
+  font-size: 10px;
 }
 
 .icon-btn.danger:hover {
@@ -872,17 +965,43 @@ body.mode-1x #hud {
   padding: 4px;
 }
 
+body.mode-1x .hud-top {
+  gap: 2px;
+}
+
+body.mode-1x .hud-left,
+body.mode-1x .hud-actions {
+  gap: 2px;
+}
+
 body.mode-1x .hud-brand,
 body.mode-1x .fps-badge,
-body.mode-1x #btn-pin,
-body.mode-1x #btn-pixel,
+body.mode-1x #render-pill-group,
 body.mode-1x #task-input,
-body.mode-1x .phase-badge {
+body.mode-1x .phase-badge,
+body.mode-1x #mood-toggle-label,
+body.mode-1x .dock-toggle-label,
+body.mode-1x #btn-weather-badge {
   display: none;
 }
 
-body.mode-1x button {
+body.mode-1x .coin-pill {
+  padding: 2px 4px;
   font-size: 9px;
+}
+
+body.mode-1x .pill-trigger {
+  padding: 2px 5px;
+  gap: 2px;
+}
+
+body.mode-1x .pill-group {
+  padding: 1px 2px;
+  gap: 1px;
+}
+
+body.mode-1x button {
+  font-size: 8.5px;
 }
 
 body.mode-1x .pill {
@@ -890,20 +1009,51 @@ body.mode-1x .pill {
 }
 
 body.mode-1x .icon-btn {
-  width: 17px;
-  height: 17px;
-  font-size: 9px;
+  width: 16px;
+  height: 16px;
+  font-size: 8.5px;
+}
+
+body.mode-1x .pomo-pill,
+body.mode-1x .audio-pill {
+  padding: 2px 4px;
+  gap: 3px;
+}
+
+body.mode-1x .action-btn {
+  padding: 2px 5px;
 }
 
 body.mode-1x .timer-text {
   font-size: 10px;
 }
 
+body.mode-1x .visit-banner {
+  top: 25px;
+  max-width: calc(100% - 10px);
+  padding: 2px 6px;
+  gap: 5px;
+  border-radius: 7px;
+  font-size: 8.5px;
+}
+
+body.mode-1x #visit-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 175px;
+}
+
+body.mode-1x .visit-banner .seg-btn {
+  padding: 2px 5px;
+  font-size: 8px;
+}
+
 body.mode-1x .drawer {
-  top: 28px;
+  top: 26px;
   right: 4px;
   width: 240px;
-  max-height: calc(100% - 56px);
+  max-height: calc(100% - 52px);
 }
 
 /* Mini-bar mode (256x48) */
@@ -912,9 +1062,12 @@ body.mode-mini #scene-labels,
 body.mode-mini #hud,
 body.mode-mini #corner-timer,
 body.mode-mini #toast,
+body.mode-mini #visit-banner,
+body.mode-mini #bottom-dock,
+body.mode-mini #onboarding-overlay,
 body.mode-mini .drawer,
 body.mode-mini #drawer-backdrop {
-  display: none;
+  display: none !important;
 }
 
 #mini-bar {
@@ -1592,4 +1745,193 @@ body.high-contrast .social-report-bar {
   height: 100%;
   background: linear-gradient(90deg, #ffb85c, #ffe29e);
   transition: width 0.25s ease;
+}
+
+/* Tutorial cards */
+.tutorial-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 224, 178, 0.14);
+}
+
+.tutorial-card strong {
+  font-size: 10.5px;
+  color: #ffe3ba;
+}
+
+.tutorial-card p {
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: #d9cdc4;
+}
+
+/* Dock Toggle Button & Expandable Notes/Chat Panel */
+.dock-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffb85c;
+  box-shadow: 0 0 6px #ffb85c;
+}
+
+.bottom-dock {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #141122;
+  border-top: 1px solid rgba(245, 185, 113, 0.35);
+}
+
+.dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 224, 178, 0.12);
+}
+
+.dock-tabs,
+.dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbbdb3;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dock-tab.active {
+  background: rgba(245, 185, 113, 0.22);
+  color: #ffe3ba;
+}
+
+.dock-tab-badge {
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ffb85c;
+  color: #171529;
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+.dock-mini-btn {
+  padding: 2px 6px;
+  font-size: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #e6ddd5;
+  border-radius: 5px;
+}
+
+.dock-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.dock-saved-badge {
+  font-size: 9px;
+  color: #8ee0b2;
+  margin-right: 2px;
+}
+
+.dock-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.dock-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#dock-notes-input {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 224, 178, 0.16);
+  background: rgba(255, 255, 255, 0.045);
+  color: #f6efe9;
+  font-family: "Consolas", "Cascadia Mono", "Segoe UI", monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  padding: 7px 9px;
+  outline: none;
+  user-select: text;
+}
+
+#dock-notes-input:focus {
+  border-color: rgba(245, 185, 113, 0.55);
+  background: rgba(255, 255, 255, 0.065);
+}
+
+.dock-chat-live {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 100%;
+  min-height: 0;
+}
+
+.dock-chat-log {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.dock-chat-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  font-size: 10px;
+  color: #cbbdb3;
+  max-width: 240px;
+}
+
+body.mode-1x .dock-header {
+  padding: 3px 5px;
+}
+
+body.mode-1x .dock-mini-btn,
+body.mode-1x .dock-saved-badge {
+  display: none;
+}
+
+body.high-contrast .bottom-dock,
+body.high-contrast .tutorial-card,
+body.high-contrast .mood-popover,
+body.high-contrast .pill-trigger {
+  background: #000000 !important;
+  border-color: #ffffff !important;
+  color: #ffffff !important;
 }

@@ -2,6 +2,7 @@
 
 const MAX_CHAT_HISTORY = 80;
 const CHAT_RATE_LIMIT_MS = 1000;
+const POMO_RATE_LIMIT_MS = 1000;
 
 export class StudyRoomCore {
   constructor({ sql, getSockets, setAlarm, deleteAlarm }) {
@@ -10,6 +11,7 @@ export class StudyRoomCore {
     this.setAlarm = setAlarm;
     this.deleteAlarm = deleteAlarm;
     this.lastChatByUser = new Map();
+    this.lastPomoByUser = new Map();
 
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS room_state (
@@ -121,6 +123,30 @@ export class StudyRoomCore {
       systemKey: r.system_key || '',
       createdAt: r.created_at,
     }));
+  }
+
+  getMessageById(id) {
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) return null;
+    const rows = this.sql.exec(
+      `SELECT id, user_id, nickname, friend_code, text, kind, system_key, created_at
+       FROM room_messages
+       WHERE id = ?
+       LIMIT 1`,
+      numId
+    ).toArray();
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      userId: r.user_id,
+      nickname: r.nickname,
+      friendCode: r.friend_code,
+      text: r.text,
+      kind: r.kind || 'chat',
+      systemKey: r.system_key || '',
+      createdAt: r.created_at,
+    };
   }
 
   getHost() {
@@ -271,9 +297,23 @@ export class StudyRoomCore {
     const current = this.getPomoState(nowMs);
     const phaseDurSec = (current.phase === 'shortBreak' ? current.breakMin : current.focusMin) * 60;
 
+    const isPomoCmd =
+      msg.type === 'pomo:start' ||
+      msg.type === 'pomo:pause' ||
+      msg.type === 'pomo:reset' ||
+      msg.type === 'pomo:skip' ||
+      msg.type === 'pomo:config';
+    if (isPomoCmd) {
+      if (!this.canControlPomodoro(actor.userId)) return;
+      const lastPomoAt = this.lastPomoByUser.get(actor.userId) || 0;
+      if (lastPomoAt > 0 && (nowMs - lastPomoAt) < POMO_RATE_LIMIT_MS) {
+        return;
+      }
+      this.lastPomoByUser.set(actor.userId, nowMs);
+    }
+
     switch (msg.type) {
       case 'pomo:start': {
-        if (!this.canControlPomodoro(actor.userId)) return;
         if (current.running) return;
         const nextRemaining = current.remainingSec > 0 ? current.remainingSec : phaseDurSec;
         const targetEndMs = nowMs + nextRemaining * 1000;
@@ -286,7 +326,7 @@ export class StudyRoomCore {
           nowMs
         );
         await this.setAlarm(targetEndMs);
-        this.insertMessage({
+        const sysMsg = this.insertMessage({
           userId: actor.userId,
           nickname: actor.nickname,
           friendCode: actor.friendCode,
@@ -295,12 +335,11 @@ export class StudyRoomCore {
           systemKey: 'roomSysStarted',
           createdAt: nowMs,
         });
-        this.broadcast(this.buildSnapshot(nowMs));
+        this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs), message: sysMsg });
         break;
       }
 
       case 'pomo:pause': {
-        if (!this.canControlPomodoro(actor.userId)) return;
         if (!current.running) return;
         const pausedRemaining = Math.max(0, current.remainingSec);
         this.sql.exec(
@@ -311,12 +350,11 @@ export class StudyRoomCore {
           nowMs
         );
         await this.deleteAlarm();
-        this.broadcast(this.buildSnapshot(nowMs));
+        this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
 
       case 'pomo:reset': {
-        if (!this.canControlPomodoro(actor.userId)) return;
         this.sql.exec(
           `UPDATE room_state
            SET running = 0, remaining_sec = ?, target_end_ms = 0, updated_at = ?
@@ -325,12 +363,11 @@ export class StudyRoomCore {
           nowMs
         );
         await this.deleteAlarm();
-        this.broadcast(this.buildSnapshot(nowMs));
+        this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
 
       case 'pomo:skip': {
-        if (!this.canControlPomodoro(actor.userId)) return;
         const nextPhase = current.phase === 'focus' ? 'shortBreak' : 'focus';
         const nextDur = (nextPhase === 'shortBreak' ? current.breakMin : current.focusMin) * 60;
         this.sql.exec(
@@ -342,12 +379,11 @@ export class StudyRoomCore {
           nowMs
         );
         await this.deleteAlarm();
-        this.broadcast(this.buildSnapshot(nowMs));
+        this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
 
       case 'pomo:config': {
-        if (!this.canControlPomodoro(actor.userId)) return;
         const focusMin = Math.max(1, Math.min(120, Math.floor(Number(msg.focusMin) || current.focusMin)));
         const breakMin = Math.max(1, Math.min(60, Math.floor(Number(msg.breakMin) || current.breakMin)));
         const nextRem = current.running
@@ -362,7 +398,7 @@ export class StudyRoomCore {
           nextRem,
           nowMs
         );
-        this.broadcast(this.buildSnapshot(nowMs));
+        this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
 
@@ -433,7 +469,7 @@ export class StudyRoomCore {
       nowMs
     );
 
-    this.insertMessage({
+    const sysMsg = this.insertMessage({
       userId: 'system',
       nickname: 'Toca Foco',
       friendCode: '',
@@ -445,6 +481,11 @@ export class StudyRoomCore {
       createdAt: nowMs,
     });
 
-    this.broadcast(this.buildSnapshot(nowMs, { phaseCompleted: completedPhase }));
+    this.broadcast({
+      type: 'pomo',
+      pomo: this.getPomoState(nowMs),
+      phaseCompleted: completedPhase,
+      message: sysMsg,
+    });
   }
 }

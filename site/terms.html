@@ -6,16 +6,10 @@
   <title>Termos de Uso — Toca Foco</title>
   <meta
     name="description"
-    content="Termos de Uso do aplicativo Toca Foco, incluindo modo local, conta social opcional e regras de convivência."
+    content="Termos de Uso do aplicativo Toca Foco, incluindo beta gratuito para Windows, licença MIT (LICENSE), conta social opcional e suspensão por abuso no chat."
   />
   <meta name="theme-color" content="#0b0e18" />
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap"
-    rel="stylesheet"
-  />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -46,7 +40,7 @@
       <a class="back-link" href="index.html">← Voltar para a página inicial</a>
       <h1>Termos de Uso — Toca Foco</h1>
       <p class="legal-meta">
-        Condições gerais de uso do aplicativo desktop <strong>Toca Foco</strong> e de suas funcionalidades online opcionais
+        Condições gerais de uso do aplicativo desktop <strong>Toca Foco</strong> (beta gratuito para Windows) e de suas funcionalidades online opcionais
       </p>
 
       <div class="legal-highlight">
@@ -55,60 +49,65 @@
 
       <h2>1. Objeto e Funcionamento do Aplicativo</h2>
       <p>
-        O Toca Foco é um aplicativo de produtividade e ambiente de estudo em 3D isométrico pixel-art com temporizador Pomodoro, companheiros evolutivos, reprodução de áudio ambiente/lo-fi e recursos sociais opcionais (salas compartilhadas e visitas em 3D).
+        O Toca Foco é um aplicativo beta gratuito para Windows de produtividade e ambiente de estudo em 3D isométrico com temporizador Pomodoro, pets e planta que evoluem sem punição, bloco de notas acoplável, áudio ambiente/lo-fi integrado e recursos sociais opcionais (salas 3D ao vivo, chat e visitas entre amigos).
       </p>
 
-      <h2>2. Uso Local e Conta Social Opcional</h2>
+      <h2>2. Elegibilidade e Idade Mínima</h2>
+      <p>
+        O uso dos recursos online (Conta Social, salas compartilhadas e chat) é permitido apenas para usuários com <strong>13 anos ou mais (13+)</strong>. Observando o <strong>art. 14 da LGPD</strong> para menores de 18 anos, usuários entre 13 e 17 anos devem utilizar as funcionalidades online sob ciência e supervisão de seus pais ou responsáveis legais.
+      </p>
+
+      <h2>3. Uso Local e Conta Social Opcional</h2>
       <ul>
         <li>
-          <strong>Modo local:</strong> Você pode usar o temporizador, a evolução do quarto e o player de áudio localmente sem criar conta. O backup e a preservação dos arquivos salvos no seu próprio computador são de sua responsabilidade.
+          <strong>Modo local:</strong> Você pode usar o temporizador, a evolução dos pets, o bloco de notas e o player de áudio 100% offline sem criar conta. O backup e a preservação dos arquivos salvos no seu próprio computador são de sua responsabilidade.
         </li>
         <li>
-          <strong>Conta Social:</strong> Para acessar salas compartilhadas, chat e visitas 3D, você pode criar uma conta informando e-mail válido, apelido e senha (protegida por hash <code>PBKDF2</code>). Você é responsável por manter a confidencialidade da sua senha e pelos códigos de recuperação de 6 dígitos enviados ao seu e-mail.
+          <strong>Conta Social:</strong> Para acessar salas compartilhadas, chat e visitas 3D, você pode criar uma conta informando e-mail válido, apelido e senha (protegida por hash <code>PBKDF2</code>). Quando conectado, seu status online/de foco e quarto ficam visíveis para amigos aceitos e membros da sala em que você ingressar. Você é responsável por manter a confidencialidade da sua senha e dos códigos de recuperação de 6 dígitos (válidos por 15 minutos).
         </li>
       </ul>
 
-      <h2>3. Regras de Convivência e Moderação</h2>
+      <h2>4. Regras de Convivência e Suspensão por Abuso no Chat</h2>
       <p>
         As salas compartilhadas existem para promover foco e estudo em um ambiente respeitoso. Ao utilizar o chat ou visitar o quarto de outros usuários, é estritamente proibido:
       </p>
       <ul>
-        <li>Praticar assédio, discurso de ódio, discriminação, ameaças ou intimidação;</li>
+        <li>Praticar assédio, discurso de ódio, discriminação, ameaças, perseguição ou intimidação;</li>
         <li>Enviar spam, golpes, links maliciosos ou conteúdo impróprio/ilegal;</li>
-        <li>Tentar explorar vulnerabilidades, automatizar requisições abusivas ou interferir na estabilidade do servidor social.</li>
+        <li>Tentar explorar vulnerabilidades, automatizar requisições abusivas ou interferir na estabilidade dos servidores.</li>
       </ul>
       <p>
-        Denúncias enviadas pelos participantes são armazenadas para análise de segurança e moderação. Contas que violem estas regras podem ter acesso suspenso ou encerrado sem aviso prévio.
+        Denúncias enviadas pelos participantes são registradas em <code>chat_reports</code> (retidas por até 180 dias) para análise de moderação. <strong>Contas envolvidas em abuso no chat ou violação destas regras estão sujeitas à suspensão imediata ou encerramento definitivo do acesso online</strong>, sem aviso prévio, sem prejuízo de outras medidas cabíveis.
       </p>
 
-      <h2>4. Exclusão de Conta pelo Próprio Usuário</h2>
+      <h2>5. Exclusão de Conta pelo Próprio Usuário</h2>
       <p>
-        Você pode encerrar sua conta Social a qualquer momento usando a opção de exclusão dentro do próprio aplicativo (<code>DELETE /api/me</code>). Após a confirmação, seus dados de perfil e snapshot online do quarto são removidos conforme detalhado na <a href="privacy.html">Política de Privacidade</a>.
+        Você pode encerrar sua Conta Social a qualquer momento pelo próprio aplicativo (<code>DELETE /api/me</code>). A exclusão apaga imediatamente conta, amizades, solicitações, sala hospedada e chaves de rate limit associadas; mensagens já enviadas expiram na fila rotativa de 80 mensagens por sala e logs técnicos expiram em até 7 dias, conforme a <a href="privacy.html">Política de Privacidade</a>.
       </p>
 
-      <h2>5. Conteúdos de Áudio e Serviços de Terceiros</h2>
+      <h2>6. Conteúdos de Áudio e Serviços de Terceiros</h2>
       <p>
-        As 10 faixas lo-fi integradas utilizam licença livre CC0. Já a reprodução opcional de links do YouTube ou Spotify depende dos serviços e termos dessas plataformas terceiras, não havendo vínculo de afiliação entre o Toca Foco e tais empresas.
+        As 10 faixas lo-fi integradas utilizam licença livre CC0. A reprodução opcional de links do YouTube ou Spotify e a consulta opcional de clima via Open-Meteo dependem das respectivas plataformas terceiras e de seus termos próprios, não havendo vínculo de afiliação entre o Toca Foco e tais serviços.
       </p>
 
-      <h2>6. Propriedade Intelectual e Código</h2>
+      <h2>7. Licença de Software (MIT) e Código-Fonte</h2>
       <p>
-        A marca, identidade visual, modelos, sprites e código-fonte do Toca Foco permanecem sob os termos indicados no repositório oficial em <a href="https://github.com/DevXande/toca-foco" target="_blank" rel="noopener noreferrer">github.com/DevXande/toca-foco</a>. Não é permitido redistribuir versões adulteradas se passando pelo aplicativo oficial.
+        O código-fonte do Toca Foco é disponibilizado sob os termos da <strong>licença MIT</strong>, conforme descrito no arquivo <code>LICENSE</code> no repositório oficial em <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">github.com/devxande/toca-foco</a>. Qualquer redistribuição ou derivação deve preservar os avisos de copyright e permissão previstos no <code>LICENSE</code>, sendo vedado se passar pelo distribuidor oficial dos binários assinados/publicados pelo projeto.
       </p>
 
-      <h2>7. Disponibilidade e Limitação de Responsabilidade</h2>
+      <h2>8. Disponibilidade e Limitação de Responsabilidade</h2>
       <p>
-        O Toca Foco é fornecido “no estado em que se encontra” (<em>as is</em>). Embora busquemos manter o aplicativo e os recursos sociais estáveis e seguros, não garantimos disponibilidade ininterrupta dos serviços online nem ausência absoluta de falhas. Em nenhuma hipótese seremos responsáveis por perda de dados locais decorrente de falhas no dispositivo do usuário ou mau uso.
+        Em consonância com a licença MIT, o Toca Foco é fornecido “no estado em que se encontra” (<em>as is</em>), sem garantias de disponibilidade ininterrupta dos recursos online ou ausência absoluta de falhas durante a fase beta. Em nenhuma hipótese os autores serão responsáveis por perda de dados locais decorrente de falhas no dispositivo do usuário ou mau uso.
       </p>
 
-      <h2>8. Atualizações destes Termos</h2>
+      <h2>9. Atualizações destes Termos</h2>
       <p>
         Podemos atualizar estes Termos de Uso e a Política de Privacidade periodicamente para refletir melhorias no aplicativo ou exigências legais. A versão vigente estará sempre disponível nesta página.
       </p>
 
-      <h2>9. Contato</h2>
+      <h2>10. Contato</h2>
       <p>
-        Dúvidas, relatos de problemas ou solicitações relacionadas a estes Termos podem ser enviados para:
+        Dúvidas, relatos de abuso, solicitações de moderação ou suporte relacionado a estes Termos podem ser enviados para:
         <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>.
       </p>
     </article>
@@ -118,13 +117,13 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <img src="icon.png" alt="" width="26" height="26" />
-        <span>Toca Foco • Feito para noites tranquilas de foco.</span>
+        <span>Toca Foco • Beta gratuito para Windows para noites tranquilas de foco.</span>
       </div>
 
       <div class="footer-links">
         <a href="index.html">Página Inicial</a>
         <a href="privacy.html">Política de Privacidade (LGPD)</a>
-        <a href="https://github.com/DevXande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
       </div>
     </div>

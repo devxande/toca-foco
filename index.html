@@ -3,13 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss: http://127.0.0.1:*; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; object-src 'none';"
+  />
   <title>Toca Foco</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="mode-2x">
   <div id="app">
-    <canvas id="scene-canvas" width="320" height="180"></canvas>
-    <div id="scene-labels" class="scene-labels" aria-hidden="true"></div>
+    <div id="scene-stage">
+      <canvas id="scene-canvas" width="320" height="180"></canvas>
+      <div id="scene-labels" class="scene-labels" aria-hidden="true"></div>
 
     <!-- Passive corner badge when Pomodoro runs and HUD is hidden -->
     <div id="corner-timer" class="hidden" aria-live="polite">
@@ -312,8 +317,39 @@
         </div>
 
         <button id="btn-copy-diag" class="seg-btn" data-i18n="copyDiagBtn">📋 Copiar diagnóstico</button>
+        <button id="btn-open-tutorial" class="seg-btn" data-i18n="tutorialOpenBtn">📖 Tutorial & Guia Rápido</button>
         <button id="btn-replay-onboarding" class="seg-btn" data-i18n="replayOnboardingBtn">👋 Rever boas-vindas</button>
         <button id="btn-open-dev" class="seg-btn" data-i18n="devOpenBtn">🧪 Painel de Teste (Ctrl+Shift+D)</button>
+      </div>
+    </section>
+
+    <!-- Tutorial & Quick Guide Drawer -->
+    <section id="drawer-tutorial" class="drawer drawer-wide hidden" aria-label="Tutorial">
+      <header class="drawer-header">
+        <span data-i18n="tutorialTitle">📖 Guia Rápido do Toca Foco</span>
+        <button class="icon-btn drawer-close" data-close-drawer>×</button>
+      </header>
+      <div class="drawer-body">
+        <div class="tutorial-card">
+          <strong data-i18n="tutCamTitle">🎮 Janela, Câmera 3D & Pino</strong>
+          <p data-i18n="tutCamDesc">Arraste com o botão esquerdo para mover a janela; segure o botão direito para girar o quarto; duplo clique restaura o ângulo. O botão 📌 brilha em dourado quando “Sempre no topo” está ligado.</p>
+        </div>
+        <div class="tutorial-card">
+          <strong data-i18n="tutPomoTitle">🍅 Pomodoro, Moedas & Pets sem punição</strong>
+          <p data-i18n="tutPomoDesc">Cada minuto focado vira moeda para decorar o quarto na loja (🛍). Gato e planta evoluem ao concluir ciclos; aos 60 min você ganha +50 moedas e às 10h desbloqueia o cachorro.</p>
+        </div>
+        <div class="tutorial-card">
+          <strong data-i18n="tutNotesTitle">📝 Bloco de Notas & Chat acoplável</strong>
+          <p data-i18n="tutNotesDesc">Clique em “Notas” na barra inferior para expandir o painel logo abaixo do quarto. Ao entrar em uma sala de estudo, você alterna entre Notas, Chat ou Lado a Lado.</p>
+        </div>
+        <div class="tutorial-card">
+          <strong data-i18n="tutSocialTitle">👥 Amigos, Visitas 3D & Salas</strong>
+          <p data-i18n="tutSocialDesc">Na aba Social (👥), envie convites pelo código TOCA e visite o quarto de amigos ou estude junto em salas sincronizadas. A conta é opcional; sem ela tudo continua salvo localmente.</p>
+        </div>
+        <div class="tutorial-card">
+          <strong data-i18n="tutShortcutsTitle">⌨️ Atalhos & Modos</strong>
+          <p data-i18n="tutShortcutsDesc">Use 1×, 2×, 3× ou Mini para ajustar ao tamanho do monitor. Atalhos globais: Ctrl+Alt+P (Focar/Pausar) e Ctrl+Alt+R (Mostrar/Ocultar).</p>
+        </div>
       </div>
     </section>
 
@@ -588,19 +624,26 @@
           </div>
         </div>
 
-        <div class="pill-group" role="group" aria-label="Atmosfera">
-          <button class="pill active" data-mood="auto" data-i18n="moodAuto">Auto</button>
-          <button class="pill" data-mood="morning" data-i18n="moodMorning">Manhã</button>
-          <button class="pill" data-mood="sunset" data-i18n="moodSunset">Tarde</button>
-          <button class="pill" data-mood="night" data-i18n="moodNight">Noite</button>
-          <button class="pill" data-mood="rainy" data-i18n="moodRainy">Chuva</button>
+        <div class="mood-picker" id="mood-picker">
+          <button id="btn-mood-toggle" class="pill-trigger" type="button" aria-expanded="false" aria-haspopup="true">
+            <span id="mood-toggle-emoji">🕒</span>
+            <span id="mood-toggle-label" data-i18n="moodAuto">Auto</span>
+            <span class="mood-caret">▾</span>
+          </button>
+          <div id="mood-popover" class="mood-popover hidden" role="menu" aria-label="Atmosfera">
+            <button class="pill active" data-mood="auto"><span class="mood-opt-emoji">🕒</span><span data-i18n="moodAuto">Auto</span></button>
+            <button class="pill" data-mood="morning"><span class="mood-opt-emoji">☀️</span><span data-i18n="moodMorning">Manhã</span></button>
+            <button class="pill" data-mood="sunset"><span class="mood-opt-emoji">🌅</span><span data-i18n="moodSunset">Tarde</span></button>
+            <button class="pill" data-mood="night"><span class="mood-opt-emoji">🌙</span><span data-i18n="moodNight">Noite</span></button>
+            <button class="pill" data-mood="rainy"><span class="mood-opt-emoji">🌧️</span><span data-i18n="moodRainy">Chuva</span></button>
+          </div>
         </div>
 
         <div class="hud-actions">
-          <div class="pill-group" role="group" aria-label="Render">
+          <div id="render-pill-group" class="pill-group" role="group" aria-label="Render">
             <button id="btn-pixel" class="pill active" data-i18n="renderPixel">Pixel</button>
           </div>
-          <div class="pill-group" role="group" aria-label="Escala">
+          <div class="pill-group mode-pill-group" role="group" aria-label="Escala">
             <button class="pill" data-mode="1x">1×</button>
             <button class="pill active" data-mode="2x">2×</button>
             <button class="pill" data-mode="3x">3×</button>
@@ -611,7 +654,7 @@
           <button id="btn-stats" class="icon-btn" data-i18n-title="statsBtnTitle" title="Estatísticas e Heatmap">📊</button>
           <button id="btn-mixer" class="icon-btn" data-i18n-title="mixerBtnTitle" title="Mixer de áudio e faixas">♫</button>
           <button id="btn-settings" class="icon-btn" data-i18n-title="settingsBtnTitle" title="Configurações">⚙</button>
-          <button id="btn-pin" class="icon-btn active" data-i18n-title="pinTitle" title="Sempre no topo">📌</button>
+          <button id="btn-pin" class="icon-btn active" data-i18n-title="pinTitleActive" title="Sempre no topo: Ativo" aria-pressed="true">📌</button>
           <button id="btn-hide" class="icon-btn" data-i18n-title="hideTitle" title="Minimizar para bandeja">—</button>
           <button id="btn-close" class="icon-btn danger" data-i18n-title="closeTitle" title="Fechar para bandeja">×</button>
         </div>
@@ -634,6 +677,11 @@
         </div>
 
         <div class="audio-pill">
+          <button id="btn-toggle-dock" class="action-btn dock-toggle-btn" data-i18n-title="dockToggleTitle" title="Abrir/Minimizar Bloco de Notas & Chat">
+            <span aria-hidden="true">📝</span>
+            <span class="dock-toggle-label" data-i18n="dockBtnLabel">Notas</span>
+            <span id="dock-unread-dot" class="dock-unread-dot hidden"></span>
+          </button>
           <button id="btn-audio" class="action-btn">♫ Som: Off</button>
           <button id="btn-weather-badge" class="weather-badge" title="Clima">☀️ Manual</button>
           <span id="fps-badge" class="fps-badge">Pixel 3D · 12 fps</span>
@@ -651,6 +699,54 @@
         <button id="mini-expand" class="icon-btn" data-i18n-title="expandTitle" title="Expandir (2×)">⤢</button>
       </div>
     </div>
+    </div> <!-- /#scene-stage -->
+
+    <!-- Expandable Bottom Dock: Notes + Study Room Chat -->
+    <section id="bottom-dock" class="bottom-dock hidden" aria-label="Bloco de Notas e Chat">
+      <header class="dock-header">
+        <div class="dock-tabs">
+          <button class="dock-tab active" data-dock-tab="notes">
+            <span>📝</span>
+            <span data-i18n="dockTabNotes">Notas</span>
+          </button>
+          <button id="btn-dock-tab-chat" class="dock-tab" data-dock-tab="chat">
+            <span>💬</span>
+            <span data-i18n="dockTabChat">Chat</span>
+            <span id="dock-chat-count" class="dock-tab-badge hidden">0</span>
+          </button>
+          <button id="btn-dock-tab-split" class="dock-tab hidden" data-dock-tab="split" data-i18n="dockTabSplit">◫ Lado a lado</button>
+        </div>
+        <div class="dock-actions">
+          <button id="btn-dock-add-todo" class="dock-mini-btn" data-i18n="dockAddTodoBtn" title="Inserir item de tarefa">+ Tarefa</button>
+          <button id="btn-dock-copy" class="dock-mini-btn" data-i18n="dockCopyBtn" title="Copiar notas">Copiar</button>
+          <span id="dock-saved-badge" class="dock-saved-badge" data-i18n="dockSavedLabel">Salvo</span>
+          <button id="btn-dock-collapse" class="icon-btn" data-i18n-title="dockCollapseTitle" title="Recolher bloco">▾</button>
+        </div>
+      </header>
+      <div id="dock-body" class="dock-body mode-notes">
+        <div id="dock-notes-pane" class="dock-pane">
+          <textarea
+            id="dock-notes-input"
+            maxlength="20000"
+            data-i18n-placeholder="dockNotesPlaceholder"
+            placeholder="Anotações rápidas, tópicos de estudo, metas de hoje..."
+          ></textarea>
+        </div>
+        <div id="dock-chat-pane" class="dock-pane hidden">
+          <div id="dock-chat-empty" class="dock-chat-empty">
+            <span data-i18n="dockChatEmptyMsg">Entre ou crie uma Sala de Estudo em 👥 Social para conversar aqui ao vivo.</span>
+            <button id="btn-dock-open-social" class="seg-btn active" data-i18n="dockOpenSocialBtn">Abrir Social</button>
+          </div>
+          <div id="dock-chat-live" class="dock-chat-live hidden">
+            <div id="dock-chat-log" class="social-chat-log dock-chat-log"></div>
+            <div class="weather-city-row">
+              <input id="input-dock-chat" type="text" maxlength="240" placeholder="Enviar mensagem na sala..." data-i18n-placeholder="socialChatPlaceholder" />
+              <button id="btn-dock-chat-send" class="seg-btn" data-i18n="socialChatSendBtn">Enviar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script type="module" src="renderer.js"></script>

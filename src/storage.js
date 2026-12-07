@@ -85,6 +85,8 @@ function createDefaultState() {
       fontScale: 'normal',
       highContrast: false,
       onboardingDone: false,
+      dockOpen: false,
+      dockTab: 'notes',
       blockedUsers: [],
       windowPos: null,
       weather: {
@@ -131,6 +133,7 @@ function createDefaultState() {
     },
     sessions: [],
     currentTask: '',
+    notes: '',
     social: {
       apiUrl: 'https://toca-foco-api.tocafoco.workers.dev',
       token: '',
@@ -228,7 +231,15 @@ function deepMergeDefaults(saved) {
   if (!isPlainObject(merged.economy.milestones)) {
     merged.economy.milestones = { firstHourClaimed: false };
   }
-  merged.economy.milestones.firstHourClaimed = Boolean(merged.economy.milestones.firstHourClaimed);
+  if (saved.economy?.milestones?.firstHourClaimed === undefined && Number(merged.economy.totalFocusMinutes || 0) >= 60) {
+    merged.economy.milestones.firstHourClaimed = true;
+  } else {
+    merged.economy.milestones.firstHourClaimed = Boolean(merged.economy.milestones.firstHourClaimed);
+  }
+  merged.settings.dockOpen = Boolean(saved.settings?.dockOpen);
+  merged.settings.dockTab = ['notes', 'chat', 'split'].includes(saved.settings?.dockTab)
+    ? saved.settings.dockTab
+    : 'notes';
   merged.settings.audio.musicSource = merged.settings.audio.musicSource === 'embed' ? 'embed' : 'local';
   merged.settings.audio.embedUrl = typeof merged.settings.audio.embedUrl === 'string'
     ? merged.settings.audio.embedUrl.slice(0, 300)
@@ -299,6 +310,7 @@ function deepMergeDefaults(saved) {
 
   merged.sessions = Array.isArray(saved.sessions) ? saved.sessions.slice(-1000) : [];
   merged.currentTask = typeof saved.currentTask === 'string' ? saved.currentTask.slice(0, 120) : '';
+  merged.notes = typeof saved.notes === 'string' ? saved.notes.slice(0, 20_000) : '';
 
   const rawSocial = isPlainObject(saved.social) ? saved.social : {};
   const rawApiUrl = typeof rawSocial.apiUrl === 'string' ? rawSocial.apiUrl.trim() : '';

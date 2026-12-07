@@ -301,6 +301,7 @@ export class RoomScene3D {
     this.studyClockOffsetMs = 0;
     this.studyHostId = '';
     this.lastStudySlotKey = '';
+    this.lastStudyTimeSlot = -1;
     this.primaryAvatarLabel = null;
     this.guestAvatars = [];
     this.guestSignature = '';
@@ -1432,6 +1433,7 @@ export class RoomScene3D {
       }
       if (!wasEnabled || (nextCode && nextCode !== prevCode)) {
         this.lastStudySlotKey = '';
+        this.lastStudyTimeSlot = -1;
       }
       if (!wasEnabled && immediate && this.isFocusing) {
         this.walkQueue = [];
@@ -1441,6 +1443,7 @@ export class RoomScene3D {
       this.studyRoomCode = '';
       this.studyHostId = '';
       this.lastStudySlotKey = '';
+      this.lastStudyTimeSlot = -1;
     }
   }
 
@@ -1558,6 +1561,13 @@ export class RoomScene3D {
       }
     }
 
+    const prevGuestStations = {};
+    for (const g of this.guestAvatars) {
+      if (incomingIds.has(g.userId) && (g.targetStationId || g.stationId)) {
+        prevGuestStations[g.userId] = g.targetStationId || g.stationId;
+      }
+    }
+
     const choreo = this.studyRoomMode
       ? computeStudyRoomChoreography({
           roomCode: this.studyRoomCode,
@@ -1565,6 +1575,7 @@ export class RoomScene3D {
           hostId: this.studyHostId,
           guestIds: list.map((g, idx) => String(g.userId || `guest-${idx}`)),
           isFocusing: this.isFocusing,
+          prevGuestStations,
         })
       : null;
 
@@ -2354,21 +2365,28 @@ export class RoomScene3D {
 
     // Avatar autonomous idle routine when not focusing (synced in Study Room, local random in Solo)
     const primaryVisible = !this.avatarGroup || this.avatarGroup.visible;
+    const isInitialPlacement = this.lastStudyTimeSlot === -1 && this.avatarPose !== 'walking' && !this.guestAvatars.some((g) => g.walking);
     if (this.studyRoomMode && !this.isFocusing) {
       const syncedNow = Date.now() + this.studyClockOffsetMs;
+      const sameTimeSlot = this.lastStudyTimeSlot !== -1
+        && Math.floor(syncedNow / 12000) === this.lastStudyTimeSlot;
+      const prevGuestStations = sameTimeSlot
+        ? Object.fromEntries(this.guestAvatars.map((g) => [g.userId, g.targetStationId || g.stationId]).filter(([, s]) => Boolean(s)))
+        : null;
       const choreo = computeStudyRoomChoreography({
         roomCode: this.studyRoomCode,
         nowMs: syncedNow,
         hostId: this.studyHostId,
         guestIds: this.guestAvatars.map((g) => g.userId),
         isFocusing: false,
+        prevGuestStations,
       });
       const slotKey = `${choreo.slotIndex}:${choreo.gestureSlot}:${this.guestAvatars.map((g) => g.userId).join(',')}`;
       if (slotKey !== this.lastStudySlotKey) {
-        const isInitialPlacement = this.lastStudySlotKey === '' && this.avatarPose !== 'walking' && !this.guestAvatars.some((g) => g.walking);
         this.lastStudySlotKey = slotKey;
+        this.lastStudyTimeSlot = choreo.slotIndex;
 
-        if (primaryVisible) {
+        if (primaryVisible && !sameTimeSlot) {
           const desiredHostPose = choreo.host.stationKey;
           const currentHostTarget = this.avatarPose === 'walking' ? this.walkTargetPose : this.avatarPose;
           if (desiredHostPose && desiredHostPose !== currentHostTarget) {

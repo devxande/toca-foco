@@ -7,6 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('platform', {
   // Window & mode controls
   setMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
+  setDockOpen: (open) => ipcRenderer.invoke('window:set-dock', open),
   getBounds: () => ipcRenderer.invoke('window:get-bounds'),
   dragMove: (x, y) => ipcRenderer.send('window:drag-to', { x, y }),
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
@@ -17,6 +18,7 @@ contextBridge.exposeInMainWorld('platform', {
   loadState: () => ipcRenderer.invoke('state:load'),
   updateSettings: (partialSettings) => ipcRenderer.invoke('settings:update', partialSettings),
   setCurrentTask: (task) => ipcRenderer.invoke('task:set', task),
+  setNotes: (notes) => ipcRenderer.invoke('notes:set', notes),
   updateSocial: (partial) => ipcRenderer.invoke('social:update', partial),
   recordSession: (payload) => ipcRenderer.invoke('session:record', payload),
   getShopCatalog: () => ipcRenderer.invoke('shop:catalog'),
@@ -55,6 +57,11 @@ contextBridge.exposeInMainWorld('platform', {
     const listener = (_event, mode) => cb(mode);
     ipcRenderer.on('window:mode', listener);
     return () => ipcRenderer.removeListener('window:mode', listener);
+  },
+  onDockChange: (cb) => {
+    const listener = (_event, open) => cb(open);
+    ipcRenderer.on('window:dock', listener);
+    return () => ipcRenderer.removeListener('window:dock', listener);
   },
   onPinChange: (cb) => {
     const listener = (_event, pinned) => cb(pinned);

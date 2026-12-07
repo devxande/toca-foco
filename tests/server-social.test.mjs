@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { handleApiRequest } from '../server/src/router.js';
+import { sha256Hex } from '../server/src/auth.js';
 
 function createD1Adapter(db) {
   return {
@@ -56,10 +57,12 @@ function setupTestEnv() {
   const m2 = fs.readFileSync(path.resolve('server/migrations/0002_presence_and_rooms.sql'), 'utf8');
   const m3 = fs.readFileSync(path.resolve('server/migrations/0003_friend_requests_and_security.sql'), 'utf8');
   const m4 = fs.readFileSync(path.resolve('server/migrations/0004_password_resets_and_reports.sql'), 'utf8');
+  const m5 = fs.readFileSync(path.resolve('server/migrations/0005_sprint3_security.sql'), 'utf8');
   db.exec(m1);
   db.exec(m2);
   db.exec(m3);
   db.exec(m4);
+  db.exec(m5);
 
   const forwardedRequests = [];
   const env = {
@@ -436,15 +439,15 @@ test('password reset flow, chat moderation reports, presence write skip, and pub
   assert.equal(newLogin.status, 200);
   assert.ok(newLogin.data.token);
 
-  // Chat report saved, self-report rejected
+  // Chat report saved, self-report rejected (using post-reset token since C4 revokes pre-reset JWT)
   const selfRep = await apiReq(env, 'POST', '/api/reports', {
-    token: u1.data.token,
+    token: newLogin.data.token,
     body: { reportedUserId: u1.data.user.id, reason: 'spam', messageText: 'test' },
   });
   assert.equal(selfRep.status, 400);
 
   const validRep = await apiReq(env, 'POST', '/api/reports', {
-    token: u1.data.token,
+    token: newLogin.data.token,
     body: {
       reportedUserId: u2.data.user.id,
       reportedNickname: 'OtherUser',
@@ -458,13 +461,263 @@ test('password reset flow, chat moderation reports, presence write skip, and pub
   const repCount = db.prepare('SELECT count(*) AS c FROM chat_reports').get().c;
   assert.equal(repCount, 1);
 
-  // Public /privacy and /terms HTML pages
+  // Public /privacy and /terms 301 redirects
   const privResp = await handleApiRequest(new Request('https://example.test/privacy'), env);
-  assert.equal(privResp.status, 200);
-  assert.match(privResp.headers.get('content-type') || '', /text\/html/);
-  assert.match(await privResp.text(), /LGPD/);
+  assert.equal(privResp.status, 301);
+  assert.equal(privResp.headers.get('location'), 'https://toca-foco.pages.dev/privacy.html');
+
+  const privHtmlResp = await handleApiRequest(new Request('https://example.test/privacy.html'), env);
+  assert.equal(privHtmlResp.status, 301);
+  assert.equal(privHtmlResp.headers.get('location'), 'https://toca-foco.pages.dev/privacy.html');
 
   const termsResp = await handleApiRequest(new Request('https://example.test/terms'), env);
-  assert.equal(termsResp.status, 200);
-  assert.match(termsResp.headers.get('content-type') || '', /text\/html/);
+  assert.equal(termsResp.status, 301);
+  assert.equal(termsResp.headers.get('location'), 'https://toca-foco.pages.dev/terms.html');
+
+  const termsHtmlResp = await handleApiRequest(new Request('https://example.test/terms.html'), env);
+  assert.equal(termsHtmlResp.status, 301);
+  assert.equal(termsHtmlResp.headers.get('location'), 'https://toca-foco.pages.dev/terms.html');
+});
+
+test('Sprint 3 security: 6-char friend code, token_version revocation (C4), hashed rate limits + cleanup (C5/A4), reset lockout (A5)', async () => {
+  const { db, env } = setupTestEnv();
+  const capturedEmails = [];
+  env.EMAIL = {
+    async send(msg) {
+      capturedEmails.push(msg);
+    },
+  };
+
+  const u1 = await apiReq(env, 'POST', '/api/auth/register', {
+    ip: '10.2.0.1',
+    body: { email: 'alice.sec@example.com', password: 'password123', nickname: 'AliceSec' },
+  });
+  assert.equal(u1.status, 201);
+  assert.match(u1.data.user.friendCode, /^TOCA-[A-Z0-9]{6}$/);
+  const oldToken = u1.data.token;
+
+  // Create a study room and mint a WS ticket BEFORE password reset
+  const roomRes = await apiReq(env, 'POST', '/api/rooms', { token: oldToken, body: {} });
+  assert.equal(roomRes.status, 201);
+  const ticketRes = await apiReq(env, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: oldToken, body: {} });
+  assert.equal(ticketRes.status, 200);
+  const oldTicket = ticketRes.data.ticket;
+
+  // Request reset in English locale
+  const forgotEn = await apiReq(env, 'POST', '/api/auth/forgot-password', {
+    ip: '10.2.0.2',
+    body: { email: 'alice.sec@example.com', locale: 'en-US' },
+  });
+  assert.equal(forgotEn.status, 200);
+  assert.equal(capturedEmails.length, 1);
+  assert.match(capturedEmails[0].subject, /Password reset code/i);
+  assert.match(capturedEmails[0].text, /Your Toca Foco password reset code/i);
+  const code = capturedEmails[0].text.match(/\b(\d{6})\b/)[1];
+
+  // Verify rate_limits stores hashed email keys, never plaintext email (C5)
+  const buckets = db.prepare('SELECT bucket FROM rate_limits').all().map((r) => r.bucket);
+  assert.equal(buckets.some((b) => b.includes('alice.sec@example.com')), false);
+  const emailHash = await sha256Hex('alice.sec@example.com');
+  assert.equal(buckets.includes(`forgot:email:${emailHash}`), true);
+
+  // Reset password -> increments token_version and revokes old JWT + old WS ticket (C4)
+  const resetOk = await apiReq(env, 'POST', '/api/auth/reset-password', {
+    ip: '10.2.0.3',
+    body: { email: 'alice.sec@example.com', code, newPassword: 'newpassword123' },
+  });
+  assert.equal(resetOk.status, 200);
+
+  const meWithOld = await apiReq(env, 'GET', '/api/me', { token: oldToken });
+  assert.equal(meWithOld.status, 401);
+  const wsWithOldTicket = await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(oldTicket)}`);
+  assert.equal(wsWithOldTicket.status, 401);
+
+  // New login gets updated token_version and works on /api/me and /ws
+  const loginRes = await apiReq(env, 'POST', '/api/auth/login', {
+    ip: '10.2.0.4',
+    body: { email: 'alice.sec@example.com', password: 'newpassword123' },
+  });
+  assert.equal(loginRes.status, 200);
+  const newToken = loginRes.data.token;
+  assert.equal((await apiReq(env, 'GET', '/api/me', { token: newToken })).status, 200);
+  const newTicket = (await apiReq(env, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: newToken, body: {} })).data.ticket;
+  assert.equal((await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(newTicket)}`)).status, 200);
+
+  // A5: 5 failed reset code attempts invalidate the active reset token
+  db.prepare('DELETE FROM rate_limits WHERE bucket = ?').run(`reset:email:${emailHash}`);
+  await apiReq(env, 'POST', '/api/auth/forgot-password', {
+    ip: '10.2.0.5',
+    body: { email: 'alice.sec@example.com' },
+  });
+  const code2 = capturedEmails[1].text.match(/\b(\d{6})\b/)[1];
+  const wrongCode = code2 === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) {
+    const bad = await apiReq(env, 'POST', '/api/auth/reset-password', {
+      ip: `10.2.1.${i + 1}`,
+      body: { email: 'alice.sec@example.com', code: wrongCode, newPassword: 'anotherpass123' },
+    });
+    assert.equal(bad.status, 400);
+  }
+  const activeReset = db.prepare('SELECT attempts, used_at FROM password_resets WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').get(u1.data.user.id);
+  assert.equal(activeReset.attempts, 5);
+  assert.ok(activeReset.used_at);
+  // Even after clearing rate_limits, the right code no longer works because used_at was set
+  db.prepare('DELETE FROM rate_limits WHERE bucket = ?').run(`reset:email:${emailHash}`);
+  const afterLockout = await apiReq(env, 'POST', '/api/auth/reset-password', {
+    ip: '10.2.1.99',
+    body: { email: 'alice.sec@example.com', code: code2, newPassword: 'anotherpass123' },
+  });
+  assert.equal(afterLockout.status, 400);
+
+  // C5: DELETE /api/me cleans up user rate_limits buckets
+  await apiReq(env, 'POST', '/api/friends/add', { token: newToken, body: { friendCode: 'TOCA-NONE99' } });
+  const delRes = await apiReq(env, 'DELETE', '/api/me', { token: newToken, body: { password: 'newpassword123' } });
+  assert.equal(delRes.status, 200);
+  const remainingBuckets = db.prepare('SELECT bucket FROM rate_limits').all().map((r) => r.bucket);
+  assert.equal(remainingBuckets.includes(`friend_add:user:${u1.data.user.id}`), false);
+  assert.equal(remainingBuckets.includes(`room_create:user:${u1.data.user.id}`), false);
+  assert.equal(remainingBuckets.includes(`login:email:${emailHash}`), false);
+  assert.equal(remainingBuckets.includes(`forgot:email:${emailHash}`), false);
+  assert.equal(remainingBuckets.includes(`reset:email:${emailHash}`), false);
+});
+
+test('Sprint 3 security: login pure-email rate limit (A6), report DO verification (A7), suspension (A8), and /api/stats/community', async () => {
+  const { db, env } = setupTestEnv();
+
+  // Custom STUDY_ROOM returning verified DO message for id 42
+  const reporter = await apiReq(env, 'POST', '/api/auth/register', {
+    ip: '10.3.0.1',
+    body: {
+      email: 'rep@example.com',
+      password: 'password123',
+      nickname: 'Reporter',
+      room: { totalFocusMinutes: 125 },
+    },
+  });
+  const offender = await apiReq(env, 'POST', '/api/auth/register', {
+    ip: '10.3.0.2',
+    body: {
+      email: 'off@example.com',
+      password: 'password123',
+      nickname: 'Offender',
+      room: { totalFocusMinutes: 65 },
+    },
+  });
+
+  // Public community stats endpoint
+  const statsRaw = await handleApiRequest(new Request('https://example.test/api/stats/community'), env);
+  assert.equal(statsRaw.status, 200);
+  assert.equal(statsRaw.headers.get('cache-control'), 'public, max-age=300');
+  const statsJson = await statsRaw.json();
+  assert.equal(statsJson.ok, true);
+  assert.equal(statsJson.members, 2);
+  assert.equal(statsJson.totalFocusMinutes, 190);
+  assert.equal(statsJson.totalFocusHours, 3);
+
+  const customEnv = {
+    ...env,
+    STUDY_ROOM: {
+      getByName(name) {
+        return {
+          async fetch(req) {
+            const url = new URL(req.url);
+            if (url.pathname === '/internal/message/42') {
+              return Response.json({
+                message: {
+                  id: 42,
+                  userId: offender.data.user.id,
+                  nickname: 'OffenderReal',
+                  text: 'actual offensive text',
+                },
+              });
+            }
+            if (url.pathname.startsWith('/internal/message/')) {
+              return Response.json({ message: null });
+            }
+            return Response.json({ ok: true, roomCode: name });
+          },
+        };
+      },
+    },
+  };
+
+  // A7: verified report uses DO message metadata instead of spoofed client payload
+  const verifiedRep = await apiReq(customEnv, 'POST', '/api/reports', {
+    token: reporter.data.token,
+    body: {
+      reportedUserId: 'spoofed-user-id',
+      reportedNickname: 'Spoofed',
+      roomCode: 'SALA-TEST1234',
+      messageId: 42,
+      messageText: 'spoofed text',
+      reason: 'harassment',
+    },
+  });
+  assert.equal(verifiedRep.status, 201);
+  assert.equal(verifiedRep.data.verified, true);
+  const savedVerified = db.prepare('SELECT * FROM chat_reports WHERE id = ?').get(verifiedRep.data.id);
+  assert.equal(savedVerified.reported_user_id, offender.data.user.id);
+  assert.equal(savedVerified.reported_nickname, 'OffenderReal');
+  assert.equal(savedVerified.message_text, 'actual offensive text');
+  assert.equal(savedVerified.message_id, 42);
+  assert.equal(savedVerified.verified, 1);
+
+  // A7: unverified report rejects nonexistent reportedUserId with 404 user_not_found
+  const ghostRep = await apiReq(customEnv, 'POST', '/api/reports', {
+    token: reporter.data.token,
+    body: {
+      reportedUserId: 'nonexistent-user',
+      roomCode: 'SALA-TEST1234',
+      messageId: 999,
+      messageText: 'fake',
+      reason: 'spam',
+    },
+  });
+  assert.equal(ghostRep.status, 404);
+  assert.equal(ghostRep.data.error, 'user_not_found');
+
+  // A8: suspended account blocked across login, requireUser, and /ws
+  const roomRes = await apiReq(customEnv, 'POST', '/api/rooms', { token: offender.data.token, body: {} });
+  const wsTicket = (await apiReq(customEnv, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: offender.data.token, body: {} })).data.ticket;
+
+  db.prepare('UPDATE users SET suspended_at = ? WHERE id = ?').run(new Date().toISOString(), offender.data.user.id);
+
+  // Wrong password still returns 401 (no account enumeration)
+  const suspWrongPass = await apiReq(customEnv, 'POST', '/api/auth/login', {
+    ip: '10.3.1.1',
+    body: { email: 'off@example.com', password: 'wrongpassword' },
+  });
+  assert.equal(suspWrongPass.status, 401);
+
+  // Correct password returns 403 account_suspended
+  const suspLogin = await apiReq(customEnv, 'POST', '/api/auth/login', {
+    ip: '10.3.1.2',
+    body: { email: 'off@example.com', password: 'password123' },
+  });
+  assert.equal(suspLogin.status, 403);
+  assert.equal(suspLogin.data.error, 'account_suspended');
+
+  const suspMe = await apiReq(customEnv, 'GET', '/api/me', { token: offender.data.token });
+  assert.equal(suspMe.status, 403);
+  assert.equal(suspMe.data.error, 'account_suspended');
+
+  const suspWs = await apiReq(customEnv, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`);
+  assert.equal(suspWs.status, 403);
+  assert.equal(suspWs.data.error, 'account_suspended');
+
+  // A6: pure-email rate limit (30/15m) across multiple distinct IPs
+  for (let i = 0; i < 30; i++) {
+    const ip = `10.4.${Math.floor(i / 10)}.${(i % 10) + 1}`;
+    const res = await apiReq(customEnv, 'POST', '/api/auth/login', {
+      ip,
+      body: { email: 'target.bruteforce@example.com', password: 'wrongpassword' },
+    });
+    assert.equal(res.status, 401);
+  }
+  const emailThrottled = await apiReq(customEnv, 'POST', '/api/auth/login', {
+    ip: '10.4.99.99',
+    body: { email: 'target.bruteforce@example.com', password: 'wrongpassword' },
+  });
+  assert.equal(emailThrottled.status, 429);
+  assert.equal(emailThrottled.data.error, 'rate_limited');
 });

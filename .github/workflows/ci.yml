@@ -29,19 +29,49 @@ jobs:
 
       - name: Syntax check
         run: |
+          set -euo pipefail
           for file in \
             main.js \
             preload.js \
             src/storage.js \
-            src/pomodoro.js \
-            src/stats.js \
-            server/src/index.js \
-            server/src/router.js \
-            server/src/room-core.js \
-            server/src/room-do.js
+            src/updater.js \
+            site/app.js \
+            scripts/generate-icon.mjs \
+            scripts/release-sign-check.mjs \
+            tests/client-social-and-core.test.mjs \
+            tests/room-core.test.mjs \
+            tests/server-social.test.mjs
           do
             echo "Checking $file"
             node --check "$file"
+          done
+
+          for file in \
+            renderer.js \
+            src/audio.js \
+            src/embed.js \
+            src/i18n.js \
+            src/locales/pt-BR.js \
+            src/locales/en.js \
+            src/palettes.js \
+            src/pomodoro.js \
+            src/scene.js \
+            src/scene3d.js \
+            src/social.js \
+            src/sprites.js \
+            src/stats.js \
+            src/study-sync.js \
+            src/textures3d.js \
+            src/weather.js \
+            server/src/auth.js \
+            server/src/email.js \
+            server/src/index.js \
+            server/src/room-core.js \
+            server/src/room-do.js \
+            server/src/router.js
+          do
+            echo "Checking ESM $file"
+            node --input-type=module --check < "$file"
           done
 
       - name: Run tests

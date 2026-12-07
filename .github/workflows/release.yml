@@ -29,6 +29,18 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Verify release tag matches package.json version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $pkgVersion = node -p "require('./package.json').version"
+          $expectedTag = "v$pkgVersion"
+          if ($env:GITHUB_REF_NAME -ne $expectedTag) {
+            Write-Error "Release tag '$($env:GITHUB_REF_NAME)' does not match package.json version '$expectedTag'."
+            exit 1
+          }
+          Write-Host "Verified release tag '$($env:GITHUB_REF_NAME)' matches package.json version '$pkgVersion'."
+
       - name: Build and publish Windows release
         shell: pwsh
         env:
@@ -41,20 +53,40 @@ jobs:
           AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
           AZURE_ACCOUNT_NAME: ${{ secrets.AZURE_ACCOUNT_NAME }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+          AZURE_PUBLISHER_NAME: ${{ secrets.AZURE_PUBLISHER_NAME }}
         run: |
           $builderArgs = @('electron-builder', '--win', '--publish', 'always')
 
-          $hasPfx = -not [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)
-          $hasAzure = (
-            -not [string]::IsNullOrWhiteSpace($env:AZURE_TENANT_ID) -and
-            -not [string]::IsNullOrWhiteSpace($env:AZURE_ENDPOINT) -and
-            -not [string]::IsNullOrWhiteSpace($env:AZURE_ACCOUNT_NAME) -and
-            -not [string]::IsNullOrWhiteSpace($env:AZURE_CERT_PROFILE)
+          $hasPfxLink = -not [string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)
+          $hasPfxPassword = -not [string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)
+          if ($hasPfxLink -xor $hasPfxPassword) {
+            Write-Error "Incomplete Mode A (.pfx) configuration: both WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD must be non-empty."
+            exit 1
+          }
+          $hasPfx = $hasPfxLink -and $hasPfxPassword
+
+          $azureRequired = @(
+            'AZURE_TENANT_ID',
+            'AZURE_CLIENT_ID',
+            'AZURE_CLIENT_SECRET',
+            'AZURE_ENDPOINT',
+            'AZURE_ACCOUNT_NAME',
+            'AZURE_CERT_PROFILE',
+            'AZURE_PUBLISHER_NAME'
           )
+          $azurePresent = @($azureRequired | Where-Object { -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          $azureMissing = @($azureRequired | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          $hasAnyAzure = $azurePresent.Count -gt 0
+          $hasAzure = $azureMissing.Count -eq 0
+
+          if (-not $hasPfx -and $hasAnyAzure -and -not $hasAzure) {
+            Write-Error "Incomplete Mode B (Azure Trusted Signing) configuration: missing $($azureMissing -join ', ')."
+            exit 1
+          }
 
           if ($hasPfx) {
             Write-Host "Signing mode: Mode A (Authenticode .pfx)"
-            Remove-Item Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE -ErrorAction SilentlyContinue
+            Remove-Item Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE, Env:AZURE_PUBLISHER_NAME -ErrorAction SilentlyContinue
             $builderArgs += '-c.win.verifyUpdateCodeSignature=true'
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Release Signing: Mode A (Authenticode .pfx)`n- Update signature verification enabled (`verifyUpdateCodeSignature=true`)."
           }
@@ -65,13 +97,14 @@ jobs:
               "-c.win.azureSignOptions.endpoint=$($env:AZURE_ENDPOINT)",
               "-c.win.azureSignOptions.certificateProfileName=$($env:AZURE_CERT_PROFILE)",
               "-c.win.azureSignOptions.codeSigningAccountName=$($env:AZURE_ACCOUNT_NAME)",
+              "-c.win.azureSignOptions.publisherName=$($env:AZURE_PUBLISHER_NAME)",
               '-c.win.verifyUpdateCodeSignature=true'
             )
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Windows Release Signing: Mode B (Azure Trusted Signing)`n- Update signature verification enabled (`verifyUpdateCodeSignature=true`)."
           }
           else {
             Write-Host "::warning::No Windows code signing secrets configured. Publishing unsigned beta build."
-            Remove-Item Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD, Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE -ErrorAction SilentlyContinue
+            Remove-Item Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD, Env:AZURE_TENANT_ID, Env:AZURE_CLIENT_ID, Env:AZURE_CLIENT_SECRET, Env:AZURE_ENDPOINT, Env:AZURE_ACCOUNT_NAME, Env:AZURE_CERT_PROFILE, Env:AZURE_PUBLISHER_NAME -ErrorAction SilentlyContinue
             $builderArgs += '-c.win.verifyUpdateCodeSignature=false'
             $summary = @(
               '### :warning: Unsigned Beta Build (Mode C)'

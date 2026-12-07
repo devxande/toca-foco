@@ -6,16 +6,10 @@
   <title>Política de Privacidade (LGPD) — Toca Foco</title>
   <meta
     name="description"
-    content="Política de Privacidade do Toca Foco em conformidade com a LGPD (Lei nº 13.709/2018)."
+    content="Política de Privacidade do Toca Foco em conformidade com a LGPD (Lei nº 13.709/2018), incluindo operadores, prazos de retenção, idade mínima e exclusão via DELETE /api/me."
   />
   <meta name="theme-color" content="#0b0e18" />
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap"
-    rel="stylesheet"
-  />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -46,83 +40,110 @@
       <a class="back-link" href="index.html">← Voltar para a página inicial</a>
       <h1>Política de Privacidade — LGPD</h1>
       <p class="legal-meta">
-        Aplicável ao aplicativo desktop <strong>Toca Foco</strong> e aos seus recursos online opcionais • Em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018)
+        Aplicável ao aplicativo desktop <strong>Toca Foco</strong> (beta gratuito para Windows) e aos seus recursos online opcionais • Em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018)
       </p>
 
       <div class="legal-highlight">
-        <strong>Resumo direto:</strong> Você pode usar o Toca Foco totalmente offline com armazenamento apenas no seu dispositivo. A criação de conta Social é opcional. <strong>Não vendemos dados pessoais e não utilizamos rastreadores de anúncios (ad tracking).</strong>
+        <strong>Resumo direto:</strong> Você pode usar o Toca Foco 100% offline sem criar conta, com armazenamento apenas no seu dispositivo. A Conta Social é opcional. <strong>Não vendemos dados pessoais e não utilizamos rastreadores de anúncios (ad tracking).</strong>
       </div>
 
       <h2>1. Modo Local (Offline) vs. Conta Social Opcional</h2>
       <p>
-        O Toca Foco foi projetado para funcionar perfeitamente sem cadastro:
+        O Toca Foco foi projetado para funcionar integralmente sem cadastro:
       </p>
       <ul>
         <li>
-          <strong>Armazenamento local no dispositivo:</strong> Seu progresso de ciclos Pomodoro, evolução de companheiros (gato, planta e cachorro), moedas/decorações do quarto, preferências de clima e configurações de áudio ficam salvos localmente no seu computador. Esses dados não são enviados aos nossos servidores enquanto você usa apenas o modo local.
+          <strong>Armazenamento local no dispositivo:</strong> Seu progresso de ciclos Pomodoro, evolução de companheiros (gato, planta e cachorro), moedas/decorações do quarto, bloco de notas acoplável, preferências de clima e configurações de áudio ficam salvos localmente no seu computador. Esses dados não são enviados aos nossos servidores no modo local.
         </li>
         <li>
-          <strong>Conta Social opcional:</strong> Caso você decida criar ou conectar uma conta para participar de salas compartilhadas de estudo, visitar quartos 3D de amigos ou sincronizar seu perfil online, coletamos apenas os dados estritamente necessários descritos abaixo.
+          <strong>Conta Social opcional:</strong> Caso opte por criar ou conectar uma conta para participar de salas 3D compartilhadas, usar o chat ou visitar quartos de amigos, tratamos apenas os dados necessários descritos abaixo.
         </li>
       </ul>
 
-      <h2>2. Dados Coletados na Conta Social</h2>
-      <p>Ao optar por criar uma conta Social no Toca Foco, tratamos os seguintes dados pessoais:</p>
+      <h2>2. Idade Mínima e Proteção de Menores (Art. 14 da LGPD)</h2>
+      <p>
+        Os recursos online (Conta Social, salas compartilhadas e chat) são destinados a pessoas com <strong>13 anos ou mais (13+)</strong>. Observando o <strong>art. 14 da LGPD</strong> para menores de 18 anos, adolescentes entre 13 e 17 anos devem utilizar a Conta Social e as salas online com ciência e acompanhamento de seus pais ou responsáveis legais, que podem solicitar esclarecimentos ou a eliminação dos dados pelo canal de contato indicado ao final desta página.
+      </p>
+
+      <h2>3. Dados Coletados na Conta Social e Visibilidade</h2>
+      <p>Ao optar por criar uma Conta Social no Toca Foco, tratamos os seguintes dados:</p>
       <ul>
         <li><strong>E-mail:</strong> utilizado para autenticação, identificação única da conta e envio de códigos de recuperação de senha.</li>
         <li><strong>Apelido (nickname):</strong> exibido para outros participantes em salas compartilhadas e visitas a quartos 3D.</li>
         <li><strong>Snapshot do quarto (room snapshot):</strong> estado visual e decorações do seu quarto 3D necessários para que amigos possam visitar seu cantinho e visualizar seu avatar sincronizado.</li>
-        <li><strong>Hash de senha com PBKDF2:</strong> sua senha nunca é armazenada em texto puro. Armazenamos apenas um resumo criptográfico derivado via <code>PBKDF2</code> com salt individual.</li>
+        <li><strong>Status online e de foco:</strong> quando conectado à Conta Social, sua presença online, status de foco (em Pomodoro/pausa) e atividade na sala ficam visíveis para <strong>amigos aceitos</strong> e para os <strong>membros da sala compartilhada</strong> em que você ingressar.</li>
+        <li><strong>Hash de senha com PBKDF2:</strong> sua senha nunca é armazenada em texto puro; armazenamos apenas um resumo criptográfico derivado via <code>PBKDF2</code> com salt individual.</li>
       </ul>
 
-      <h2>3. Recuperação de Senha</h2>
+      <h2>4. Recuperação de Senha</h2>
       <p>
-        Quando você solicita a redefinição de senha no aplicativo, enviamos um e-mail transacional contendo um <strong>código de 6 dígitos com prazo de expiração</strong>. Esse código é temporário, usado exclusivamente para confirmar sua identidade e descartado após o uso ou expiração.
+        Quando você solicita a redefinição de senha no aplicativo, enviamos um e-mail transacional com um <strong>código de 6 dígitos</strong>. O código tem validade de <strong>15 minutos</strong>, é armazenado no servidor exclusivamente como <strong>hash SHA-256</strong> (nunca em texto puro) e é invalidado após o uso ou expiração.
       </p>
 
-      <h2>4. Segurança da Comunidade e Moderação de Chat</h2>
-      <p>
-        Para manter as salas compartilhadas acolhedoras e seguras, os usuários podem enviar denúncias de comportamento abusivo no chat. Quando uma denúncia é registrada, armazenamos o conteúdo reportado e metadados básicos da ocorrência (como identificador da sala, envolvidos e horário) exclusivamente para análise de moderação, prevenção de abusos e segurança da comunidade.
-      </p>
-
-      <h2>5. Ausência de Venda de Dados e Rastreamento Publicitário</h2>
-      <p>
-        O Toca Foco <strong>não vende, aluga ou compartilha dados pessoais com corretores de dados</strong>, tampouco utiliza cookies publicitários, pixels de terceiros ou SDKs de rastreamento para anúncios.
-      </p>
-      <p>
-        Quando você utiliza integrações externas de mídia dentro do app (como reprodução via YouTube ou Spotify) ou baixa atualizações via GitHub Releases, o tráfego de rede correspondente ocorre diretamente com esses serviços terceiros, sujeito às respectivas políticas de privacidade.
-      </p>
-
-      <h2>6. Bases Legais (LGPD)</h2>
-      <p>Tratamos os dados da conta Social com fundamento nas seguintes hipóteses da Lei nº 13.709/2018:</p>
+      <h2>5. Operadores, Subprocessadores e Transferência Internacional</h2>
+      <p>Para viabilizar os recursos online opcionais, utilizamos os seguintes operadores/provedores técnicos:</p>
       <ul>
-        <li><strong>Execução de contrato ou de procedimentos preliminares (Art. 7º, V):</strong> para criar sua conta, autenticar sessões, exibir seu quarto em visitas 3D e sincronizar salas de estudo.</li>
-        <li><strong>Legítimo interesse e proteção do ambiente (Art. 7º, IX):</strong> para prevenção a fraudes, segurança de acesso e tratamento de denúncias de moderação no chat.</li>
-        <li><strong>Consentimento (Art. 7º, I):</strong> quando aplicável ao uso opcional de recursos sociais pelo usuário.</li>
+        <li>
+          <strong>Cloudflare (Workers, D1, Durable Objects e Pages):</strong> hospedagem do site, API social, banco de dados e sincronização em tempo real das salas 3D, mantendo logs técnicos com endereço IP por até <strong>7 dias</strong> para segurança, prevenção a abuso e estabilidade.
+        </li>
+        <li>
+          <strong>Resend:</strong> envio transacional de e-mails de recuperação de senha. Os servidores da Resend estão localizados nos <strong>Estados Unidos</strong>, configurando transferência internacional de dados pessoais conforme o <strong>art. 33 da LGPD</strong>, restrita ao endereço de e-mail e ao conteúdo estritamente necessário da mensagem de redefinição.
+        </li>
+        <li>
+          <strong>Open-Meteo:</strong> consulta opcional de clima por cidade quando você ativa a sincronização climática do quarto com sua cidade, enviando apenas a localização/cidade informada para obter a previsão meteorológica.
+        </li>
       </ul>
-
-      <h2>7. Exclusão Autônoma da Conta (<code>DELETE /api/me</code>)</h2>
       <p>
-        Você tem controle total sobre sua conta Social e pode excluí-la de forma imediata e autônoma diretamente dentro do aplicativo Toca Foco (que aciona o endpoint autenticado <code>DELETE /api/me</code>). A exclusão remove sua conta, credenciais, e-mail, apelido e snapshot do quarto vinculados ao seu perfil ativo, preservando apenas registros mínimos de segurança/moderação caso exigido por obrigação legal ou proteção contra abusos graves.
+        Quando você utiliza integrações opcionais de mídia (como YouTube ou Spotify) ou baixa builds no GitHub Releases, o tráfego correspondente ocorre diretamente com essas plataformas terceiras, sob suas respectivas políticas de privacidade.
       </p>
 
-      <h2>8. Seus Direitos como Titular (Art. 18 da LGPD)</h2>
+      <h2>6. Moderação de Chat e Segurança da Comunidade</h2>
+      <p>
+        Para manter as salas compartilhadas seguras e acolhedoras, participantes podem registrar denúncias de comportamento abusivo no chat (<code>chat_reports</code>). Armazenamos o conteúdo reportado e metadados da ocorrência (identificador da sala, envolvidos e horário) exclusivamente para análise de moderação, prevenção de abusos e eventual suspensão ou encerramento de contas infratoras.
+      </p>
+
+      <h2>7. Prazos Explícitos de Retenção</h2>
+      <ul>
+        <li><strong>Chat da sala:</strong> mantém apenas as <strong>últimas 80 mensagens rotativas por sala</strong>; mensagens anteriores são sobrescritas automaticamente pela fila rotativa.</li>
+        <li><strong>Códigos de reset de senha:</strong> expiram em <strong>15 minutos</strong> (armazenados via hash <code>SHA-256</code>).</li>
+        <li><strong>Denúncias de moderação (<code>chat_reports</code>):</strong> retidas por até <strong>180 dias</strong> para auditoria de segurança e prevenção a reincidências.</li>
+        <li><strong>Logs técnicos de infraestrutura (Cloudflare):</strong> retidos por até <strong>7 dias</strong>, incluindo registros de IP de requisição.</li>
+      </ul>
+
+      <h2>8. Ausência de Venda de Dados e Rastreamento Publicitário</h2>
+      <p>
+        O Toca Foco <strong>não vende, aluga ou compartilha dados pessoais com corretores de dados</strong>, nem utiliza cookies publicitários, pixels de terceiros ou SDKs de rastreamento para anúncios.
+      </p>
+
+      <h2>9. Bases Legais (LGPD)</h2>
+      <ul>
+        <li><strong>Execução de contrato ou procedimentos preliminares (Art. 7º, V):</strong> criação da conta, autenticação, visibilidade entre amigos aceitos, visitas 3D e sincronização de salas.</li>
+        <li><strong>Legítimo interesse e segurança (Art. 7º, IX):</strong> prevenção a fraudes, rate limiting, logs técnicos de até 7 dias e moderação de denúncias (<code>chat_reports</code>).</li>
+        <li><strong>Consentimento (Art. 7º, I):</strong> uso opcional de recursos sociais e consulta opcional de clima por cidade (Open-Meteo).</li>
+      </ul>
+
+      <h2>10. Exclusão Autônoma da Conta (<code>DELETE /api/me</code>)</h2>
+      <p>
+        Você pode excluir sua Conta Social de forma imediata e autônoma diretamente dentro do aplicativo Toca Foco (endpoint autenticado <code>DELETE /api/me</code>). Ao confirmar a exclusão:
+      </p>
+      <ul>
+        <li>Sua <strong>conta, amizades, solicitações de amizade, sala hospedada e chaves de rate limit associadas</strong> são apagadas <strong>imediatamente</strong>;</li>
+        <li>Mensagens antigas já postadas em salas de chat expiram naturalmente na <strong>fila rotativa de 80 mensagens por sala</strong>;</li>
+        <li>Logs técnicos de infraestrutura na Cloudflare expiram automaticamente em até <strong>7 dias</strong>, e eventuais registros de moderação em <code>chat_reports</code> respeitam o prazo máximo de <strong>180 dias</strong>.</li>
+      </ul>
+
+      <h2>11. Seus Direitos como Titular (Art. 18 da LGPD)</h2>
       <p>Você pode solicitar a qualquer momento:</p>
       <ul>
         <li>Confirmação da existência de tratamento e acesso aos dados mantidos sobre você;</li>
         <li>Correção de dados incompletos, inexatos ou desatualizados;</li>
         <li>Eliminação dos dados pessoais tratados com base em seu consentimento ou encerramento de conta;</li>
-        <li>Informações sobre eventual compartilhamento ou bloqueio de dados.</li>
+        <li>Informações sobre compartilhamento com operadores e transferência internacional.</li>
       </ul>
 
-      <h2>9. Segurança e Retenção</h2>
+      <h2>12. Contato e Encarregado (DPO)</h2>
       <p>
-        Adotamos medidas técnicas adequadas ao porte do projeto, incluindo transporte criptografado (HTTPS), derivação de senha com <code>PBKDF2</code> e tokens de sessão com escopo limitado. Mantemos os dados da conta apenas enquanto ela estiver ativa ou pelo tempo necessário para cumprir finalidades de segurança e moderação.
-      </p>
-
-      <h2>10. Contato e Encarregado (DPO)</h2>
-      <p>
-        Para dúvidas sobre privacidade, solicitações sob a LGPD ou suporte relacionado à sua conta, entre em contato pelo e-mail:
+        Para dúvidas sobre privacidade, solicitações sob a LGPD (incluindo pedidos de responsáveis por menores entre 13 e 17 anos) ou suporte relacionado à sua conta, entre em contato pelo e-mail:
         <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>.
       </p>
     </article>
@@ -138,7 +159,7 @@
       <div class="footer-links">
         <a href="index.html">Página Inicial</a>
         <a href="terms.html">Termos de Uso</a>
-        <a href="https://github.com/DevXande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
       </div>
     </div>

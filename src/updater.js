@@ -11,13 +11,21 @@ function isPlaceholderPublish(pkg) {
   return !cfg.owner || cfg.owner === 'SEU_USUARIO_GITHUB' || !cfg.repo;
 }
 
-function createUpdaterController({ app, getWindow, pkg, updaterImpl = null } = {}) {
+function createUpdaterController({
+  app,
+  getWindow,
+  pkg,
+  updaterImpl = null,
+  isPortable = null,
+  onBeforeInstall = null,
+} = {}) {
   const currentVersion = (pkg && pkg.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '0.1.0');
   const packaged = Boolean(app && app.isPackaged);
+  const portableMode = Boolean(isPortable ?? process.env.PORTABLE_EXECUTABLE_DIR);
   const configured = !isPlaceholderPublish(pkg);
 
   let status = {
-    state: !packaged ? 'dev-mode' : (!configured ? 'not-configured' : 'idle'),
+    state: !packaged ? 'dev-mode' : (portableMode ? 'portable' : (!configured ? 'not-configured' : 'idle')),
     currentVersion,
     availableVersion: null,
     progress: 0,
@@ -87,6 +95,9 @@ function createUpdaterController({ app, getWindow, pkg, updaterImpl = null } = {
     if (!packaged) {
       return emit({ state: 'dev-mode', error: null });
     }
+    if (portableMode) {
+      return emit({ state: 'portable', error: null });
+    }
     if (!configured) {
       return emit({ state: 'not-configured', error: null });
     }
@@ -102,6 +113,7 @@ function createUpdaterController({ app, getWindow, pkg, updaterImpl = null } = {
 
   async function downloadUpdate() {
     if (!packaged) return emit({ state: 'dev-mode' });
+    if (portableMode) return emit({ state: 'portable', error: null });
     if (!configured) return emit({ state: 'not-configured' });
     try {
       const updater = ensureUpdater();
@@ -114,9 +126,10 @@ function createUpdaterController({ app, getWindow, pkg, updaterImpl = null } = {
   }
 
   function quitAndInstall() {
-    if (!packaged || !configured) return false;
+    if (!packaged || portableMode || !configured) return false;
     try {
       const updater = ensureUpdater();
+      if (typeof onBeforeInstall === 'function') onBeforeInstall();
       updater.quitAndInstall(false, true);
       return true;
     } catch (err) {
@@ -126,7 +139,7 @@ function createUpdaterController({ app, getWindow, pkg, updaterImpl = null } = {
   }
 
   function scheduleStartupCheck(delayMs = 15000) {
-    if (!packaged || !configured) return null;
+    if (!packaged || portableMode || !configured) return null;
     const timer = setTimeout(() => {
       checkForUpdates().catch(() => {});
     }, Math.max(1000, Number(delayMs) || 15000));

@@ -38,11 +38,20 @@ const MODES = {
   'mini': { width: 256, height: 48 },
 };
 
+const DOCK_HEIGHTS = {
+  '1x': 155,
+  '2x': 210,
+  '3x': 240,
+  'mini': 0,
+};
+
 let win = null;
 let tray = null;
 let currentMode = '2x';
+let isDockOpen = false;
 let isPinned = true;
 let isQuitting = false;
+let isInstallingUpdate = false;
 let savePath = '';
 let appState = null;
 let dragSaveTimer = null;
@@ -299,10 +308,16 @@ function applyAutoStartSetting(enabled) {
   }
 }
 
+function getWindowSize(mode = currentMode, dockOpen = isDockOpen) {
+  const base = MODES[mode] || MODES['2x'];
+  const dockH = (dockOpen && mode !== 'mini') ? (DOCK_HEIGHTS[mode] || 0) : 0;
+  return { width: base.width, height: base.height + dockH };
+}
+
 function applyMode(mode, shouldSave = true) {
   if (!win || !MODES[mode]) return currentMode;
   currentMode = mode;
-  const size = MODES[mode];
+  const size = getWindowSize(mode, isDockOpen);
   const current = win.getBounds();
   const next = clampBoundsToWorkArea({
     x: current.x,
@@ -312,6 +327,7 @@ function applyMode(mode, shouldSave = true) {
   });
   win.setBounds(next);
   win.webContents.send('window:mode', currentMode);
+  win.webContents.send('window:dock', mode !== 'mini' && isDockOpen);
   if (shouldSave && appState) {
     appState.settings.mode = currentMode;
     appState.settings.windowPos = { x: next.x, y: next.y };
@@ -319,6 +335,29 @@ function applyMode(mode, shouldSave = true) {
   }
   rebuildTrayMenu();
   return currentMode;
+}
+
+function applyDockOpen(open, shouldSave = true) {
+  isDockOpen = Boolean(open);
+  if (win && !win.isDestroyed()) {
+    if (currentMode !== 'mini') {
+      const size = getWindowSize(currentMode, isDockOpen);
+      const current = win.getBounds();
+      const next = clampBoundsToWorkArea({
+        x: current.x,
+        y: current.y,
+        width: size.width,
+        height: size.height,
+      });
+      win.setBounds(next);
+    }
+    win.webContents.send('window:dock', currentMode !== 'mini' && isDockOpen);
+  }
+  if (shouldSave && appState) {
+    appState.settings.dockOpen = isDockOpen;
+    persistState();
+  }
+  return isDockOpen;
 }
 
 function setVisibilityState(visible) {
@@ -414,9 +453,10 @@ function rebuildTrayMenu() {
 function createWindow(captureDir) {
   const savedMode = appState && MODES[appState.settings.mode] ? appState.settings.mode : '2x';
   currentMode = savedMode;
+  isDockOpen = captureDir ? false : Boolean(appState && appState.settings.dockOpen);
   isPinned = appState ? Boolean(appState.settings.pinned) : true;
 
-  const initialSize = MODES[currentMode];
+  const initialSize = getWindowSize(currentMode, isDockOpen);
   const primaryWa = screen.getPrimaryDisplay().workArea;
   const fallbackX = Math.round(primaryWa.x + primaryWa.width - initialSize.width - 28);
   const fallbackY = Math.round(primaryWa.y + primaryWa.height - initialSize.height - 28);
@@ -449,6 +489,7 @@ function createWindow(captureDir) {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: true,
     },
   });
@@ -456,6 +497,12 @@ function createWindow(captureDir) {
   if (isPinned) {
     win.setAlwaysOnTop(true, 'floating');
   }
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!localServerUrl || !url.startsWith(localServerUrl)) {
+      event.preventDefault();
+    }
+  });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
@@ -610,10 +657,11 @@ app.whenReady().then(async () => {
   }
 
   ipcMain.handle('window:set-mode', (_event, mode) => applyMode(mode, true));
+  ipcMain.handle('window:set-dock', (_event, open) => applyDockOpen(open, true));
   ipcMain.handle('window:get-bounds', () => (win ? win.getBounds() : { x: 0, y: 0, width: 640, height: 360 }));
   ipcMain.on('window:drag-to', (_event, pos) => {
     if (!win || win.isDestroyed()) return;
-    const size = MODES[currentMode];
+    const size = getWindowSize(currentMode, isDockOpen);
     const nextX = Math.round(pos.x);
     const nextY = Math.round(pos.y);
     win.setBounds({
@@ -700,6 +748,12 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('task:set', (_event, task) => {
     appState.currentTask = typeof task === 'string' ? task.slice(0, 120) : '';
+    persistState();
+    return appState;
+  });
+
+  ipcMain.handle('notes:set', (_event, notes) => {
+    appState.notes = typeof notes === 'string' ? notes.slice(0, 20_000) : '';
     persistState();
     return appState;
   });
@@ -794,6 +848,10 @@ app.whenReady().then(async () => {
     app,
     getWindow: () => win,
     pkg,
+    onBeforeInstall: () => {
+      isInstallingUpdate = true;
+      isQuitting = true;
+    },
   });
   ipcMain.handle('updater:status', () => updater.getStatus());
   ipcMain.handle('updater:check', () => updater.checkForUpdates());
@@ -1003,7 +1061,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', async (event) => {
-  if (offlineSentOnQuit) return;
+  if (offlineSentOnQuit || isInstallingUpdate) return;
   const sc = appState && appState.social;
   if (!sc || !sc.token || typeof fetch !== 'function') return;
 
