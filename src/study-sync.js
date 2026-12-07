@@ -17,6 +17,26 @@ export const GUEST_STATION_META = [
 
 export const GUEST_GESTURES = ['stretch', 'wave', 'read', 'relax'];
 
+export function resolveVisibleGuests(guests = [], maxCore = 12) {
+  const limit = Math.max(0, Number(maxCore) || 0);
+  const sorted = [...(Array.isArray(guests) ? guests : [])].sort((a, b) => {
+    const idA = String(a?.userId || '');
+    const idB = String(b?.userId || '');
+    if (idA < idB) return -1;
+    if (idA > idB) return 1;
+    return 0;
+  });
+  const coreGuests = sorted.slice(0, limit);
+  const extraSelf = sorted.slice(limit).find((g) => Boolean(g?.isSelf)) || null;
+  const visibleGuests = extraSelf ? [...coreGuests, { ...extraSelf, isExtraSelf: true }] : coreGuests;
+  return {
+    coreGuests,
+    extraSelf,
+    visibleGuests,
+    hiddenGuestCount: Math.max(0, sorted.length - visibleGuests.length),
+  };
+}
+
 export function hashString(str) {
   let h = 2166136261;
   const s = String(str || '');

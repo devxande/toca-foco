@@ -7,14 +7,21 @@ Copyright © 2026 Toca Foco / DevXande. All rights reserved.
 This repository uses a dual-licensing model:
 
 1. **Source Code — MIT License**
-   All original source code in this repository is licensed under the MIT License (see [`LICENSE`](./LICENSE)), unless a file explicitly states otherwise.
+   All original source code in this repository is licensed under the MIT License (see [`LICENSE`](./LICENSE)), **excluding** the creative, visual, and original copy files explicitly reserved in Section 2 below.
 
 2. **Visual Assets, 3D Scenes, Sprites, Brand & Original Texts — All Rights Reserved**
-   Unless explicitly noted below, all non-code creative and brand materials in this repository are **All Rights Reserved (`© 2026 Toca Foco / DevXande`)**, including without limitation:
+   Unless explicitly noted below, all non-code creative, visual, and brand materials in this repository are **All Rights Reserved (`© 2026 Toca Foco / DevXande`)** and are **NOT** licensed under MIT, including without limitation:
    - The **"Toca Foco"** name, wordmark, brand identity, logos, and application icons (`icon.png`, `.ico`, `.icns`, etc.);
-   - 3D scenes, room geometry, textures, lighting setups, shaders/assets, sprites, companion/pet models, and animations;
-   - Screenshots, Open Graph / social preview artwork (`site/og-card.png`), and promotional media;
-   - Original UI copy, landing page copy, and marketing texts.
+   - **Creative & visual source modules:**
+     - `src/scene3d.js` (3D room geometry, avatar rigs, lighting, shaders/animations)
+     - `src/sprites.js` (pixel-art sprite maps)
+     - `src/textures3d.js` (procedural 3D textures)
+     - `src/palettes.js` (atmosphere & color palettes)
+     - `src/locales/**` (PT-BR / EN UI copy & localization strings)
+   - **Media, artwork & landing page copy:**
+     - `assets/**` (application icons, artwork, and visual/media assets)
+     - `site/screenshots/**`, `site/og-card.png`, and `site/icon.png` (screenshots, Open Graph / social preview artwork, and site icon)
+     - Landing page texts and copy (`site/index.html`, `site/privacy.html`, `site/terms.html`, and `site/app.js` copy).
 
    These assets and brand elements **may not be redistributed, rebranded, or sold commercially as-is** (for example, repackaged for storefronts such as Steam, Epic Games Store, itch.io, or mobile app stores) without prior written permission from the copyright holder.
 

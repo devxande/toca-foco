@@ -13,6 +13,7 @@ import {
   apiGetMe,
   apiSyncRoom,
   apiUpdatePresence,
+  apiAcceptTerms,
   apiGetFriends,
   apiGetFriendRequests,
   apiAcceptFriendRequest,
@@ -53,6 +54,7 @@ const platform = window.platform || {
   updateSettings: async () => null,
   setCurrentTask: async () => null,
   setNotes: async () => null,
+  flushNotesSync: () => true,
   updateSocial: async () => null,
   recordSession: async () => ({ credited: false }),
   getShopCatalog: async () => [],
@@ -168,6 +170,9 @@ const socialResetStatus = document.getElementById('social-reset-status');
 const socialUserNameEl = document.getElementById('social-user-name');
 const btnCopyFriendCode = document.getElementById('btn-copy-friend-code');
 const btnSocialLogout = document.getElementById('btn-social-logout');
+const socialLegacyTermsBanner = document.getElementById('social-legacy-terms-banner');
+const chkLegacyTerms = document.getElementById('chk-legacy-terms');
+const btnLegacyTermsAccept = document.getElementById('btn-legacy-terms-accept');
 const socialTabButtons = Array.from(document.querySelectorAll('[data-social-tab]'));
 const socialFriendsPanel = document.getElementById('social-friends-panel');
 const socialRoomPanel = document.getElementById('social-room-panel');
@@ -1267,9 +1272,11 @@ function hydrateFromState(state) {
       if (res.ok && res.data?.user) {
         updateSocialState({ user: res.data.user });
         startPresenceHeartbeat();
-      } else if (res.status === 401) {
-        stopPresenceHeartbeat();
-        updateSocialState({ token: '', user: null });
+      } else {
+        const revokeKey = getRevokedSessionReasonKey(res);
+        if (revokeKey) {
+          handleRevokedSession(revokeKey);
+        }
       }
     });
   } else {
@@ -1370,6 +1377,45 @@ function mapSocialError(errCode) {
   return t(table[errCode] || 'socialErrOffline');
 }
 
+function getRevokedSessionReasonKey(res) {
+  if (!res || res.ok) return null;
+  if (res.error === 'account_suspended') return 'socialAccountSuspended';
+  if (res.status === 401 || res.error === 'unauthorized') return 'socialSessionRevoked';
+  return null;
+}
+
+let isHandlingRevokedSession = false;
+
+async function handleRevokedSession(reasonKey = 'socialSessionRevoked') {
+  if (isHandlingRevokedSession) return;
+  isHandlingRevokedSession = true;
+  try {
+    if (roomClient.roomCode) {
+      leaveStudyRoom({ silent: true });
+    }
+    if (visitingProfile) {
+      exitFriendVisit();
+    }
+    stopPresenceHeartbeat();
+    cachedFriends = [];
+    cachedRequests = { incoming: [], outgoing: [] };
+    resetViewOpen = false;
+    if (inputSocialPassword) inputSocialPassword.value = '';
+    await updateSocialState({ token: '', user: null });
+    if (socialAuthError) {
+      socialAuthError.textContent = t(reasonKey);
+      socialAuthError.classList.remove('hidden');
+    }
+    renderSocialUI();
+    if (drawerSocial && drawerSocial.classList.contains('hidden')) {
+      openDrawer(drawerSocial);
+    }
+    showToast(t(reasonKey));
+  } finally {
+    isHandlingRevokedSession = false;
+  }
+}
+
 function renderSocialUI() {
   if (!socialAuthView || !socialMainView) return;
   const sc = getSocialState();
@@ -1400,6 +1446,10 @@ function renderSocialUI() {
   if (loggedIn) {
     socialUserNameEl.textContent = sc.user.nickname || 'Toca';
     btnCopyFriendCode.textContent = sc.user.friendCode || 'TOCA-0000';
+  }
+  if (socialLegacyTermsBanner) {
+    const needsLegacyTerms = Boolean(loggedIn && sc.user && sc.user.termsAccepted === false);
+    socialLegacyTermsBanner.classList.toggle('hidden', !needsLegacyTerms);
   }
 
   const inRoom = Boolean(roomClient.roomCode);
@@ -1603,6 +1653,11 @@ async function refreshFriendsList() {
     apiGetFriends(sc.apiUrl, sc.token),
     apiGetFriendRequests(sc.apiUrl, sc.token),
   ]);
+  const revokeKey = getRevokedSessionReasonKey(friendsRes) || getRevokedSessionReasonKey(reqsRes);
+  if (revokeKey) {
+    await handleRevokedSession(revokeKey);
+    return;
+  }
   if (friendsRes.ok && Array.isArray(friendsRes.data?.friends)) {
     cachedFriends = friendsRes.data.friends;
   }
@@ -1623,6 +1678,11 @@ async function syncCloudRoom(showFeedback = false) {
     nickname: sc.user.nickname,
     room: buildLocalRoomSnapshot(),
   });
+  const revokeKey = getRevokedSessionReasonKey(res);
+  if (revokeKey) {
+    await handleRevokedSession(revokeKey);
+    return;
+  }
   if (res.ok && showFeedback) {
     showToast(t('socialSyncedToast'));
   } else if (!res.ok && showFeedback) {
@@ -2099,7 +2159,10 @@ const roomClient = new StudyRoomClient({
     const errCode = msg?.code || msg?.error || '';
     const key = mapRoomErrorOrCloseToKey({ errorCode: errCode });
     const text = key ? t(key) : (errCode ? mapSocialError(errCode) : '');
-    if (key === 'socialRoomFull' || key === 'socialSessionRevoked' || key === 'socialAccountSuspended') {
+    if (key === 'socialSessionRevoked' || key === 'socialAccountSuspended') {
+      roomFatalToastShown = true;
+      handleRevokedSession(key);
+    } else if (key === 'socialRoomFull') {
       roomFatalToastShown = true;
       leaveStudyRoom({ silent: true });
       if (text) showToast(text);
@@ -2107,7 +2170,7 @@ const roomClient = new StudyRoomClient({
       showToast(text);
     }
   },
-  onStatusChange: ({ state, roomCode, attempt, code }) => {
+  onStatusChange: ({ state, roomCode, attempt, code, reason }) => {
     renderSocialUI();
     renderDockUI();
     if (state === 'connected') {
@@ -2118,12 +2181,20 @@ const roomClient = new StudyRoomClient({
       leaveStudyRoom({ silent: true });
       showToast(t('socialRoomReconnectFailed'));
     } else if (state === 'closed') {
-      const key = mapRoomErrorOrCloseToKey({ closeCode: code });
+      const key = mapRoomErrorOrCloseToKey({ errorCode: reason, closeCode: code });
       const shouldToast = !roomFatalToastShown;
       roomFatalToastShown = false;
-      leaveStudyRoom({ silent: true });
-      if (shouldToast) {
-        showToast(t(key || 'socialRoomDisconnected'));
+      if (key === 'socialSessionRevoked' || key === 'socialAccountSuspended') {
+        if (shouldToast) {
+          handleRevokedSession(key);
+        } else {
+          leaveStudyRoom({ silent: true });
+        }
+      } else {
+        leaveStudyRoom({ silent: true });
+        if (shouldToast) {
+          showToast(t(key || 'socialRoomDisconnected'));
+        }
       }
     } else if (state === 'disconnected') {
       clearInterval(roomTickTimer);
@@ -2143,7 +2214,12 @@ async function joinStudyRoom(code, preloadedHost = null) {
   if (!resolvedHost) {
     const res = await apiGetRoom(sc.apiUrl, sc.token, cleanCode);
     if (!res.ok) {
-      showToast(mapSocialError(res.error));
+      const revokeKey = getRevokedSessionReasonKey(res);
+      if (revokeKey) {
+        await handleRevokedSession(revokeKey);
+      } else {
+        showToast(mapSocialError(res.error));
+      }
       return;
     }
     resolvedHost = res.data?.host || null;
@@ -2151,7 +2227,12 @@ async function joinStudyRoom(code, preloadedHost = null) {
 
   const ticketRes = await apiGetRoomTicket(sc.apiUrl, sc.token, cleanCode);
   if (!ticketRes.ok || !ticketRes.data?.ticket) {
-    showToast(mapSocialError(ticketRes.error));
+    const revokeKey = getRevokedSessionReasonKey(ticketRes);
+    if (revokeKey) {
+      await handleRevokedSession(revokeKey);
+    } else {
+      showToast(mapSocialError(ticketRes.error));
+    }
     return;
   }
 
@@ -2536,6 +2617,42 @@ if (linkTerms) {
   linkTerms.addEventListener('click', () => {
     const base = String(getSocialState().apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');
     platform.openExternal(`${base}/terms`);
+  });
+}
+
+document.querySelectorAll('[data-legal-doc]').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const doc = btn.dataset.legalDoc === 'privacy' ? 'privacy.html' : 'terms.html';
+    platform.openExternal(`https://toca-foco.pages.dev/${doc}`);
+  });
+});
+
+if (btnLegacyTermsAccept) {
+  btnLegacyTermsAccept.addEventListener('click', async () => {
+    if (chkLegacyTerms && !chkLegacyTerms.checked) {
+      showToast(t('socialErrTermsRequired'));
+      return;
+    }
+    const sc = getSocialState();
+    if (!sc.token) return;
+    btnLegacyTermsAccept.disabled = true;
+    const res = await apiAcceptTerms(sc.apiUrl, sc.token);
+    btnLegacyTermsAccept.disabled = false;
+    const revokeKey = getRevokedSessionReasonKey(res);
+    if (revokeKey) {
+      await handleRevokedSession(revokeKey);
+      return;
+    }
+    if (!res.ok) {
+      showToast(mapSocialError(res.error));
+      return;
+    }
+    const nextUser = res.data?.user || { ...(sc.user || {}), termsAccepted: true };
+    if (chkLegacyTerms) chkLegacyTerms.checked = false;
+    await updateSocialState({ user: nextUser });
+    showToast(t('socialLegacyTermsSaved'));
   });
 }
 
@@ -3235,7 +3352,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('beforeunload', () => {
-  flushPendingNotes();
+  if (dockNotesInput && notesDirty) {
+    clearTimeout(notesDebounce);
+    notesDebounce = null;
+    notesDirty = false;
+    try {
+      platform.flushNotesSync(dockNotesInput.value);
+    } catch {
+      // Ignore sync flush error during unload
+    }
+  }
   const sc = getSocialState();
   if (!sc.token) return;
   const base = String(sc.apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');

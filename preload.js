@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('platform', {
   updateSettings: (partialSettings) => ipcRenderer.invoke('settings:update', partialSettings),
   setCurrentTask: (task) => ipcRenderer.invoke('task:set', task),
   setNotes: (notes) => ipcRenderer.invoke('notes:set', notes),
+  flushNotesSync: (notes) => ipcRenderer.sendSync('notes:flush', notes),
   updateSocial: (partial) => ipcRenderer.invoke('social:update', partial),
   recordSession: (payload) => ipcRenderer.invoke('session:record', payload),
   getShopCatalog: () => ipcRenderer.invoke('shop:catalog'),

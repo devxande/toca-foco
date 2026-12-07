@@ -1,6 +1,10 @@
-SCOPE NOTICE: This MIT License applies to the source code in this repository.
-Visual assets, 3D scenes, sprites, brand identity ("Toca Foco"), icons, screenshots, OG artwork,
-and original UI/marketing texts are governed by ASSET-LICENSE.md (All Rights Reserved); bundled CC0 lo-fi audio tracks remain CC0 1.0.
+SCOPE NOTICE: This MIT License applies to the source code in this repository, EXCLUDING the creative,
+visual, brand, and original copy files listed in ASSET-LICENSE.md — specifically:
+src/scene3d.js, src/sprites.js, src/textures3d.js, src/palettes.js, src/locales/**, assets/**,
+and site/** artwork/copy (site/screenshots/**, site/og-card.png, site/icon.png, site/index.html,
+site/privacy.html, site/terms.html, site/app.js copy). Those excluded files, along with the
+"Toca Foco" brand identity, are governed by ASSET-LICENSE.md (All Rights Reserved), NOT MIT;
+bundled CC0 lo-fi audio tracks remain CC0 1.0.
 
 MIT License
 

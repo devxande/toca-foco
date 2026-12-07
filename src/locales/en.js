@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Toca Foco / DevXande. All rights reserved.
+// Visual/audio/copy assets in this file are governed by ASSET-LICENSE.md (not MIT).
+
 export const EN = {
   appName: 'Toca Foco',
   moodAuto: 'Auto',
@@ -360,6 +363,13 @@ export const EN = {
   copyDiagBtn: '📋 Copy diagnostics',
   copyDiagToast: 'Diagnostics copied to clipboard!',
   socialTermsAcceptLabel: 'I am 13+ years old and accept the Terms and Privacy Policy',
+  socialTermsPrefix: 'I am 13+ and accept the',
+  socialTermsWord: 'Terms',
+  socialTermsAnd: 'and',
+  socialPrivacyWord: 'Privacy Policy',
+  socialLegacyTermsPrompt: 'We updated our policies. I confirm I am 13+ and accept the',
+  socialLegacyTermsAcceptBtn: 'Accept & continue',
+  socialLegacyTermsSaved: 'Terms accepted! Thank you.',
   socialErrTermsRequired: 'Please confirm you are 13+ and accept the Terms and Privacy Policy.',
   socialRoomReplaced: 'You joined this room from another session.',
   socialSessionRevoked: 'Your session expired or was revoked. Please sign in again.',

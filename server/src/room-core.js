@@ -5,6 +5,7 @@ const CHAT_RATE_LIMIT_MS = 1000;
 const POMO_RATE_LIMIT_MS = 1000;
 export const MESSAGE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const IDLE_ROOM_PURGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const REVALIDATE_INTERVAL_MS = 5 * 60 * 1000;
 
 export class StudyRoomCore {
   constructor({ sql, getSockets, setAlarm, deleteAlarm, deleteAll = null }) {
@@ -16,6 +17,10 @@ export class StudyRoomCore {
     this.lastChatByUser = new Map();
     this.lastPomoByUser = new Map();
 
+    this.ensureSchema();
+  }
+
+  ensureSchema() {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS room_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -267,12 +272,38 @@ export class StudyRoomCore {
     };
   }
 
+  async scheduleNextAlarm(nowMs = Date.now()) {
+    const row = this.readRow();
+    const hasMembers = this.getMembers().length > 0;
+    const candidates = [];
+
+    if (row.running && Number(row.target_end_ms) > nowMs) {
+      candidates.push(Number(row.target_end_ms));
+    }
+    if (hasMembers) {
+      candidates.push(nowMs + REVALIDATE_INTERVAL_MS);
+    } else if (!row.running) {
+      candidates.push(nowMs + IDLE_ROOM_PURGE_MS);
+    }
+
+    if (candidates.length > 0) {
+      const minTs = Math.min(...candidates);
+      if (this.setAlarm) {
+        await this.setAlarm(minTs);
+      }
+      return minTs;
+    }
+
+    if (this.deleteAlarm) {
+      await this.deleteAlarm();
+    }
+    return null;
+  }
+
   async scheduleIdlePurgeIfEmpty(nowMs = Date.now()) {
     if (this.getMembers().length === 0 && !this.readRow().running) {
       this.sql.exec('UPDATE room_state SET updated_at = ? WHERE id = 1', nowMs);
-      if (this.setAlarm) {
-        await this.setAlarm(nowMs + IDLE_ROOM_PURGE_MS);
-      }
+      await this.scheduleNextAlarm(nowMs);
       return true;
     }
     return false;
@@ -347,7 +378,7 @@ export class StudyRoomCore {
           targetEndMs,
           nowMs
         );
-        await this.setAlarm(targetEndMs);
+        await this.scheduleNextAlarm(nowMs);
         const sysMsg = this.insertMessage({
           userId: actor.userId,
           nickname: actor.nickname,
@@ -371,7 +402,7 @@ export class StudyRoomCore {
           pausedRemaining,
           nowMs
         );
-        await this.deleteAlarm();
+        await this.scheduleNextAlarm(nowMs);
         this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
@@ -384,7 +415,7 @@ export class StudyRoomCore {
           phaseDurSec,
           nowMs
         );
-        await this.deleteAlarm();
+        await this.scheduleNextAlarm(nowMs);
         this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
@@ -400,7 +431,7 @@ export class StudyRoomCore {
           nextDur,
           nowMs
         );
-        await this.deleteAlarm();
+        await this.scheduleNextAlarm(nowMs);
         this.broadcast({ type: 'pomo', pomo: this.getPomoState(nowMs) });
         break;
       }
@@ -471,52 +502,58 @@ export class StudyRoomCore {
   }
 
   async onAlarm(nowMs = Date.now()) {
+    this.ensureSchema();
     this.purgeExpiredMessages(nowMs);
     const row = this.readRow();
-    if (!row.running) {
-      if (this.getMembers().length === 0 && (nowMs - Number(row.updated_at || 0)) >= IDLE_ROOM_PURGE_MS - 1000) {
-        if (typeof this.deleteAll === 'function') {
-          await this.deleteAll();
-        }
+    if (row.running) {
+      if (Number(row.target_end_ms) > nowMs + 1000) {
+        await this.scheduleNextAlarm(nowMs);
+        return;
       }
+
+      const completedPhase = row.phase === 'shortBreak' ? 'shortBreak' : 'focus';
+      const nextPhase = completedPhase === 'focus' ? 'shortBreak' : 'focus';
+      const nextDur = (nextPhase === 'shortBreak' ? Number(row.break_min) || 5 : Number(row.focus_min) || 25) * 60;
+
+      this.sql.exec(
+        `UPDATE room_state
+         SET phase = ?, running = 0, remaining_sec = ?, target_end_ms = 0, updated_at = ?
+         WHERE id = 1`,
+        nextPhase,
+        nextDur,
+        nowMs
+      );
+
+      const sysMsg = this.insertMessage({
+        userId: 'system',
+        nickname: 'Toca Foco',
+        friendCode: '',
+        text: completedPhase === 'focus'
+          ? 'Ciclo de foco concluído! Hora da pausa.'
+          : 'Pausa concluída! Hora de voltar ao foco.',
+        kind: 'system',
+        systemKey: completedPhase === 'focus' ? 'roomSysFocusDone' : 'roomSysBreakDone',
+        createdAt: nowMs,
+      });
+
+      this.broadcast({
+        type: 'pomo',
+        pomo: this.getPomoState(nowMs),
+        phaseCompleted: completedPhase,
+        message: sysMsg,
+      });
+      await this.scheduleNextAlarm(nowMs);
       return;
     }
-    if (Number(row.target_end_ms) > nowMs + 1000) {
-      await this.setAlarm(Number(row.target_end_ms));
+
+    if (this.getMembers().length === 0 && (nowMs - Number(row.updated_at || 0)) >= IDLE_ROOM_PURGE_MS - 1000) {
+      if (typeof this.deleteAll === 'function') {
+        await this.deleteAll();
+      }
+      this.ensureSchema();
       return;
     }
 
-    const completedPhase = row.phase === 'shortBreak' ? 'shortBreak' : 'focus';
-    const nextPhase = completedPhase === 'focus' ? 'shortBreak' : 'focus';
-    const nextDur = (nextPhase === 'shortBreak' ? Number(row.break_min) || 5 : Number(row.focus_min) || 25) * 60;
-
-    this.sql.exec(
-      `UPDATE room_state
-       SET phase = ?, running = 0, remaining_sec = ?, target_end_ms = 0, updated_at = ?
-       WHERE id = 1`,
-      nextPhase,
-      nextDur,
-      nowMs
-    );
-
-    const sysMsg = this.insertMessage({
-      userId: 'system',
-      nickname: 'Toca Foco',
-      friendCode: '',
-      text: completedPhase === 'focus'
-        ? 'Ciclo de foco concluído! Hora da pausa.'
-        : 'Pausa concluída! Hora de voltar ao foco.',
-      kind: 'system',
-      systemKey: completedPhase === 'focus' ? 'roomSysFocusDone' : 'roomSysBreakDone',
-      createdAt: nowMs,
-    });
-
-    this.broadcast({
-      type: 'pomo',
-      pomo: this.getPomoState(nowMs),
-      phaseCompleted: completedPhase,
-      message: sysMsg,
-    });
-    await this.scheduleIdlePurgeIfEmpty(nowMs);
+    await this.scheduleNextAlarm(nowMs);
   }
 }

@@ -30,7 +30,11 @@ const {
 } = require('./src/storage');
 const pkg = require('./package.json');
 const { createUpdaterController } = require('./src/updater');
-const { isAllowedNavigationUrl, computeDockBounds } = require('./src/window-utils');
+const {
+  isAllowedNavigationUrl,
+  computeDockBounds,
+  buildContentSecurityPolicy,
+} = require('./src/window-utils');
 
 const MODES = {
   '1x': { width: 320, height: 180 },
@@ -50,6 +54,7 @@ let win = null;
 let tray = null;
 let currentMode = '2x';
 let isDockOpen = false;
+let preDockBounds = null;
 let isPinned = true;
 let isQuitting = false;
 let isInstallingUpdate = false;
@@ -101,7 +106,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
 };
 
-function startLocalStaticServer(rootDir) {
+function startLocalStaticServer(rootDir, getCspHeader = null) {
   const safeRoot = path.resolve(rootDir);
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
@@ -140,11 +145,16 @@ function startLocalStaticServer(rootDir) {
               return;
             }
           }
-          res.writeHead(200, {
+          const headers = {
             'Content-Type': mime,
             'Content-Length': stat.size,
             'Accept-Ranges': 'bytes',
-          });
+          };
+          if (ext === '.html' && typeof getCspHeader === 'function') {
+            const csp = getCspHeader();
+            if (csp) headers['Content-Security-Policy'] = csp;
+          }
+          res.writeHead(200, headers);
           fs.createReadStream(resolved).pipe(res);
         });
       } catch {
@@ -320,6 +330,7 @@ function getWindowSize(mode = currentMode, dockOpen = isDockOpen) {
 
 function applyMode(mode, shouldSave = true) {
   if (!win || !MODES[mode]) return currentMode;
+  preDockBounds = null;
   currentMode = mode;
   const size = getWindowSize(mode, isDockOpen);
   const current = win.getBounds();
@@ -342,13 +353,25 @@ function applyMode(mode, shouldSave = true) {
 }
 
 function applyDockOpen(open, shouldSave = true) {
-  isDockOpen = Boolean(open);
+  const nextOpen = Boolean(open);
+  const wasOpen = isDockOpen;
+  let next = null;
+  if (win && !win.isDestroyed() && currentMode !== 'mini') {
+    const current = win.getBounds();
+    const wa = getWorkAreaForBounds(current);
+    if (nextOpen && !wasOpen) {
+      preDockBounds = current;
+    }
+    const size = getWindowSize(currentMode, nextOpen);
+    const restoreBounds = !nextOpen && wasOpen ? preDockBounds : null;
+    next = computeDockBounds(current, size, wa, { restoreBounds });
+    if (!nextOpen && wasOpen) {
+      preDockBounds = null;
+    }
+  }
+  isDockOpen = nextOpen;
   if (win && !win.isDestroyed()) {
-    if (currentMode !== 'mini') {
-      const size = getWindowSize(currentMode, isDockOpen);
-      const current = win.getBounds();
-      const wa = getWorkAreaForBounds(current);
-      const next = computeDockBounds(current, size, wa);
+    if (next) {
       win.setBounds(next);
       if (shouldSave && appState) {
         appState.settings.windowPos = { x: next.x, y: next.y };
@@ -608,8 +631,28 @@ async function runCapturePreview(captureDir) {
   app.quit();
 }
 
+let gotLock = true;
+if (!process.argv.includes('--capture-preview')) {
+  gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on('second-instance', () => {
+      if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        const clamped = clampBoundsToWorkArea(win.getBounds());
+        win.setBounds(clamped);
+        win.show();
+        win.focus();
+        rebuildTrayMenu();
+      }
+    });
+  }
+}
+
 app.whenReady().then(async () => {
   const captureDir = getCapturePreviewDir();
+  if (!gotLock && !captureDir) return;
   app.setAppUserModelId('com.tocafoco.app');
 
   savePath = path.join(app.getPath('userData'), 'toca-foco-save.json');
@@ -632,7 +675,10 @@ app.whenReady().then(async () => {
   }
   appState = loadState(savePath);
 
-  const srv = await startLocalStaticServer(__dirname);
+  const srv = await startLocalStaticServer(__dirname, () => buildContentSecurityPolicy({
+    isPackaged: app.isPackaged,
+    apiUrl: appState?.social?.apiUrl,
+  }));
   localServer = srv.server;
   localServerUrl = srv.url;
 
@@ -664,6 +710,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('window:get-bounds', () => (win ? win.getBounds() : { x: 0, y: 0, width: 640, height: 360 }));
   ipcMain.on('window:drag-to', (_event, pos) => {
     if (!win || win.isDestroyed()) return;
+    preDockBounds = null;
     const size = getWindowSize(currentMode, isDockOpen);
     const nextX = Math.round(pos.x);
     const nextY = Math.round(pos.y);
@@ -759,6 +806,14 @@ app.whenReady().then(async () => {
     appState.notes = typeof notes === 'string' ? notes.slice(0, 20_000) : '';
     persistState();
     return appState;
+  });
+
+  ipcMain.on('notes:flush', (event, notes) => {
+    if (appState) {
+      appState.notes = typeof notes === 'string' ? notes.slice(0, 20_000) : '';
+      persistState();
+    }
+    event.returnValue = true;
   });
 
   ipcMain.handle('social:update', (_event, partial) => {

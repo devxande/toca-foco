@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Toca Foco / DevXande. All rights reserved.
+// Visual/audio/copy assets in this file are governed by ASSET-LICENSE.md (not MIT).
+
 /**
  * Handcrafted pixel-map sprites for Toca Foco Phase 0.
  * All coordinates are integer-aligned; sprites use palette tokens for dynamic lighting.

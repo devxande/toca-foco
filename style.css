@@ -1590,6 +1590,38 @@ body.high-contrast .social-report-bar {
   color: #fff2df;
 }
 
+.social-inline-link {
+  display: inline;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: #ffdca8;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.social-inline-link:hover {
+  color: #fff2df;
+}
+
+.social-legacy-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: rgba(245, 185, 113, 0.12);
+  border: 1px solid rgba(245, 185, 113, 0.38);
+}
+
+body.high-contrast .social-legacy-banner {
+  background: #000000 !important;
+  border: 1.5px solid #ffffff !important;
+  color: #ffffff !important;
+}
+
 .social-legal-links {
   display: flex;
   align-items: center;

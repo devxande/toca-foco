@@ -20,12 +20,12 @@ import { PomodoroTimer } from '../src/pomodoro.js';
 import { computeStatsSummary, buildHeatmapGrid } from '../src/stats.js';
 import { parseMediaEmbedUrl } from '../src/embed.js';
 import { resolveSeason, mapWmoToCondition } from '../src/weather.js';
-import { computeStudyRoomChoreography, GUEST_STATION_META } from '../src/study-sync.js';
+import { computeStudyRoomChoreography, GUEST_STATION_META, resolveVisibleGuests } from '../src/study-sync.js';
 
 const require = createRequire(import.meta.url);
 const storage = require('../src/storage.js');
 const { createUpdaterController } = require('../src/updater.js');
-const { isAllowedNavigationUrl, computeDockBounds } = require('../src/window-utils.js');
+const { isAllowedNavigationUrl, computeDockBounds, buildContentSecurityPolicy } = require('../src/window-utils.js');
 
 test('locales PT-BR and EN have identical keys', () => {
   const ptKeys = Object.keys(PT_BR).sort();
@@ -381,4 +381,70 @@ test('v0.3.0 client hardening: window-utils origin & dock anchor, reconnect gene
   assert.equal(ctx.__tocaSite.shouldAutoShowCommunity(parsed), false);
   assert.equal(ctx.__tocaSite.shouldAutoShowCommunity({ hours: 500, students: 10 }), true);
   assert.equal(ctx.__tocaSite.shouldAutoShowCommunity({ hours: 5, students: 100 }), true);
+});
+
+test('v0.3.1 client checks: dynamic CSP, dock restoreBounds near top, and >13 member choreography consistency', () => {
+  // 1. Dynamic CSP adapts to custom apiUrl and only allows localhost in unpackaged dev mode
+  const prodCsp = buildContentSecurityPolicy({ isPackaged: true, apiUrl: 'https://api.tocafoco.com' });
+  assert.match(prodCsp, /https:\/\/api\.tocafoco\.com/);
+  assert.match(prodCsp, /wss:\/\/api\.tocafoco\.com/);
+  assert.equal(prodCsp.includes('http://localhost:*'), false);
+
+  const devCsp = buildContentSecurityPolicy({ isPackaged: false, apiUrl: 'http://localhost:8787' });
+  assert.match(devCsp, /http:\/\/localhost:8787/);
+  assert.match(devCsp, /ws:\/\/localhost:8787/);
+  assert.match(devCsp, /ws:\/\/127\.0\.0\.1:\*/);
+
+  // 2. computeDockBounds restores pre-open top bounds when closing near top edge of screen
+  const wa = { x: 0, y: 0, width: 1920, height: 1040 };
+  const preOpenNearTop = { x: 400, y: 120, width: 640, height: 360 };
+  const closedRestored = computeDockBounds(
+    { x: 400, y: 120, width: 640, height: 570 },
+    { width: 640, height: 360 },
+    wa,
+    { restoreBounds: preOpenNearTop }
+  );
+  assert.deepEqual(closedRestored, preOpenNearTop);
+
+  // 3. resolveVisibleGuests keeps identical coreGuests <= 12 across users and places outside self as 13th extraSelf
+  const allGuests = Array.from({ length: 15 }, (_, i) => ({
+    userId: `user-${String(i).padStart(2, '0')}`,
+    nickname: `User ${i}`,
+  }));
+  const viewUser0 = resolveVisibleGuests(
+    allGuests.map((g, i) => ({ ...g, isSelf: i === 0 })),
+    12
+  );
+  const viewUser14 = resolveVisibleGuests(
+    allGuests.map((g, i) => ({ ...g, isSelf: i === 14 })),
+    12
+  );
+
+  assert.equal(viewUser0.coreGuests.length, 12);
+  assert.equal(viewUser0.visibleGuests.length, 12);
+  assert.equal(viewUser0.extraSelf, null);
+  assert.equal(viewUser0.hiddenGuestCount, 3);
+
+  assert.equal(viewUser14.coreGuests.length, 12);
+  assert.equal(viewUser14.visibleGuests.length, 13);
+  assert.equal(viewUser14.extraSelf.userId, 'user-14');
+  assert.equal(viewUser14.visibleGuests.at(-1).isExtraSelf, true);
+  assert.equal(viewUser14.hiddenGuestCount, 2);
+
+  // Core choreography matches identically on both clients despite different self positions
+  const choreo0 = computeStudyRoomChoreography({
+    roomCode: 'SALA-LARGE1',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: viewUser0.coreGuests.map((g) => g.userId),
+    isFocusing: false,
+  });
+  const choreo14 = computeStudyRoomChoreography({
+    roomCode: 'SALA-LARGE1',
+    nowMs: 1_700_000_000_000,
+    hostId: 'host-1',
+    guestIds: viewUser14.coreGuests.map((g) => g.userId),
+    isFocusing: false,
+  });
+  assert.deepEqual(choreo0, choreo14);
 });

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Toca Foco / DevXande. All rights reserved.
+// Visual/audio/copy assets in this file are governed by ASSET-LICENSE.md (not MIT).
+
 export const PT_BR = {
   appName: 'Toca Foco',
   moodAuto: 'Auto',
@@ -360,6 +363,13 @@ export const PT_BR = {
   copyDiagBtn: '📋 Copiar diagnóstico',
   copyDiagToast: 'Diagnóstico copiado para a área de transferência!',
   socialTermsAcceptLabel: 'Tenho 13 anos ou mais e aceito os Termos e a Privacidade',
+  socialTermsPrefix: 'Tenho 13+ anos e aceito os',
+  socialTermsWord: 'Termos',
+  socialTermsAnd: 'e a',
+  socialPrivacyWord: 'Privacidade',
+  socialLegacyTermsPrompt: 'Atualizamos nossos documentos. Confirmo ter 13+ anos e aceito os',
+  socialLegacyTermsAcceptBtn: 'Aceitar e continuar',
+  socialLegacyTermsSaved: 'Termos aceitos! Obrigado.',
   socialErrTermsRequired: 'Confirme que tem 13 anos ou mais e aceita os Termos e a Privacidade.',
   socialRoomReplaced: 'Você entrou nesta sala em outra sessão.',
   socialSessionRevoked: 'Sua sessão expirou ou foi revogada. Entre novamente.',

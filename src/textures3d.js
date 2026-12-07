@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Toca Foco / DevXande. All rights reserved.
+// Visual/audio/copy assets in this file are governed by ASSET-LICENSE.md (not MIT).
+
 import * as THREE from '../node_modules/three/build/three.module.js';
 
 function createPixelCanvas(width, height) {

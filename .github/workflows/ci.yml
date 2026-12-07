@@ -41,6 +41,7 @@ jobs:
             scripts/release-sign-check.mjs \
             tests/client-social-and-core.test.mjs \
             tests/room-core.test.mjs \
+            tests/room-do.test.mjs \
             tests/server-social.test.mjs
           do
             echo "Checking $file"
@@ -68,6 +69,7 @@ jobs:
             server/src/email.js \
             server/src/index.js \
             server/src/room-core.js \
+            server/src/room-do-handler.js \
             server/src/room-do.js \
             server/src/router.js
           do

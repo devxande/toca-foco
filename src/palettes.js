@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Toca Foco / DevXande. All rights reserved.
+// Visual/audio/copy assets in this file are governed by ASSET-LICENSE.md (not MIT).
+
 /**
  * Hue-shifted pixel-art palettes and Bayer ordered dithering helpers.
  * Shadow tones shift toward cool plum/indigo; highlights shift toward warm cream/gold.

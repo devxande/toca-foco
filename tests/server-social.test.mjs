@@ -59,12 +59,14 @@ function setupTestEnv() {
   const m4 = fs.readFileSync(path.resolve('server/migrations/0004_password_resets_and_reports.sql'), 'utf8');
   const m5 = fs.readFileSync(path.resolve('server/migrations/0005_sprint3_security.sql'), 'utf8');
   const m6 = fs.readFileSync(path.resolve('server/migrations/0006_terms_and_stats.sql'), 'utf8');
+  const m7 = fs.readFileSync(path.resolve('server/migrations/0007_presence_and_terms_version.sql'), 'utf8');
   db.exec(m1);
   db.exec(m2);
   db.exec(m3);
   db.exec(m4);
   db.exec(m5);
   db.exec(m6);
+  db.exec(m7);
 
   const forwardedRequests = [];
   const env = {
@@ -868,4 +870,96 @@ test('v0.3.0 audit: C2 community spoofing cap, C4 scheduled maintenance purge, a
   const t31 = await apiReq(customEnv, 'POST', '/api/rooms/SALA-ACTIVES/ticket', { token: spoofer.data.token, body: {} });
   assert.equal(t31.status, 429);
   assert.equal(t31.data.error, 'rate_limited');
+});
+
+test('v0.3.1 audit: C1 guest kick via room_presence, A2 bounded cron (200 limit & 409 skip), and legacy terms acceptance', async () => {
+  const { db, env } = setupTestEnv();
+  const kickedRooms = [];
+  const purgedRooms = [];
+  const emails = [];
+
+  const customEnv = {
+    ...env,
+    EMAIL: { async send(m) { emails.push(m); } },
+    STUDY_ROOM: {
+      getByName(name) {
+        return {
+          async fetch(req) {
+            const url = new URL(req.url);
+            if (url.pathname.startsWith('/internal/kick/') && req.method === 'POST') {
+              kickedRooms.push({ roomCode: name, userId: decodeURIComponent(url.pathname.split('/').pop()) });
+              return Response.json({ ok: true, kicked: 1 });
+            }
+            if (url.pathname === '/internal/purge' && req.method === 'POST') {
+              if (name === 'SALA-STAYACTIVE') {
+                return Response.json({ ok: false, error: 'room_active' }, { status: 409 });
+              }
+              purgedRooms.push(name);
+              return Response.json({ ok: true });
+            }
+            return Response.json({ ok: true });
+          },
+        };
+      },
+    },
+  };
+
+  // Host creates a room; Guest joins Host's room (recorded in room_presence)
+  const host = await apiReq(customEnv, 'POST', '/api/auth/register', {
+    ip: '10.6.0.1',
+    body: { email: 'host.c1@example.com', password: 'password123', nickname: 'HostC1', acceptedTerms: true },
+  });
+  const guest = await apiReq(customEnv, 'POST', '/api/auth/register', {
+    ip: '10.6.0.2',
+    body: { email: 'guest.c1@example.com', password: 'password123', nickname: 'GuestC1', acceptedTerms: true },
+  });
+  const roomRes = await apiReq(customEnv, 'POST', '/api/rooms', { token: host.data.token, body: {} });
+  const guestTicket = (await apiReq(customEnv, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: guest.data.token, body: {} })).data.ticket;
+  const wsRes = await apiReq(customEnv, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(guestTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
+  assert.equal(wsRes.status, 200);
+  const presRow = db.prepare('SELECT room_code FROM room_presence WHERE user_id = ?').get(guest.data.user.id);
+  assert.equal(presRow.room_code, roomRes.data.code);
+
+  // Guest resets password -> MUST kick Guest's socket inside Host's room (C1)
+  await apiReq(customEnv, 'POST', '/api/auth/forgot-password', { ip: '10.6.0.3', body: { email: 'guest.c1@example.com' } });
+  const resetCode = emails[0].text.match(/\b(\d{6})\b/)[1];
+  const resetRes = await apiReq(customEnv, 'POST', '/api/auth/reset-password', {
+    ip: '10.6.0.4',
+    body: { email: 'guest.c1@example.com', code: resetCode, newPassword: 'newpassword123' },
+  });
+  assert.equal(resetRes.status, 200);
+  assert.equal(kickedRooms.some((k) => k.roomCode === roomRes.data.code && k.userId === guest.data.user.id), true);
+  assert.equal(db.prepare('SELECT room_code FROM room_presence WHERE user_id = ?').get(guest.data.user.id), undefined);
+
+  // Legacy account (terms_accepted_at IS NULL) reports termsAccepted:false until POST /api/me/accept-terms
+  db.prepare('UPDATE users SET terms_accepted_at = NULL, terms_version = NULL WHERE id = ?').run(host.data.user.id);
+  const legacyMe = await apiReq(customEnv, 'GET', '/api/me', { token: host.data.token });
+  assert.equal(legacyMe.data.user.termsAccepted, false);
+
+  const acceptRes = await apiReq(customEnv, 'POST', '/api/me/accept-terms', {
+    token: host.data.token,
+    body: { acceptedTerms: true },
+  });
+  assert.equal(acceptRes.status, 200);
+  assert.equal(acceptRes.data.termsAccepted, true);
+  assert.equal(acceptRes.data.termsVersion, '2026-12');
+  const afterMe = await apiReq(customEnv, 'GET', '/api/me', { token: host.data.token });
+  assert.equal(afterMe.data.user.termsAccepted, true);
+
+  // A2: Seed 205 stale rooms + 1 oldest stale room returning 409 room_active
+  const nowMs = Date.now();
+  const veryOldIso = new Date(nowMs - 45 * 86_400_000).toISOString();
+  const staleIso = new Date(nowMs - 35 * 86_400_000).toISOString();
+  db.prepare('INSERT INTO study_rooms (code, host_user_id, created_at, last_active_at) VALUES (?, ?, ?, ?)')
+    .run('SALA-STAYACTIVE', host.data.user.id, veryOldIso, veryOldIso);
+  for (let i = 0; i < 204; i++) {
+    db.prepare('INSERT INTO study_rooms (code, host_user_id, created_at, last_active_at) VALUES (?, ?, ?, ?)')
+      .run(`SALA-BULK${String(i).padStart(4, '0')}`, host.data.user.id, staleIso, staleIso);
+  }
+  const maint = await runScheduledMaintenance(customEnv, nowMs);
+  assert.equal(maint.purgedRooms, 199); // 200 fetched -> SALA-STAYACTIVE skipped (409), 199 deleted
+  assert.ok(db.prepare("SELECT code FROM study_rooms WHERE code = 'SALA-STAYACTIVE'").get());
+  assert.equal(purgedRooms.length, 199);
 });

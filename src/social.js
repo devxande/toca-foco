@@ -179,6 +179,14 @@ export function apiUpdatePresence(apiUrl, token, { isFocusing = false, online = 
   });
 }
 
+export function apiAcceptTerms(apiUrl, token) {
+  return apiJson(apiUrl, '/api/me/accept-terms', {
+    method: 'POST',
+    token,
+    body: { acceptedTerms: true },
+  });
+}
+
 const RECONNECT_BACKOFF_MS = [1000, 2000, 5000, 10000];
 
 export class StudyRoomClient {

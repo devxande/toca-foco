@@ -15,6 +15,7 @@ import { sendPasswordResetEmail } from './email.js';
 const MAX_BODY_BYTES = 16_384;
 const ONLINE_TTL_MS = 150_000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const CURRENT_TERMS_VERSION = '2026-12';
 
 function computeOnline(lastSeenAt, nowMs = Date.now()) {
   if (!lastSeenAt) return false;
@@ -133,7 +134,7 @@ async function requireUser(request, env) {
     return { errorResp: jsonResponse({ error: 'unauthorized' }, 401) };
   }
   const user = await env.DB.prepare(
-    'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, token_version, suspended_at FROM users WHERE id = ?'
+    'SELECT id, email, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, token_version, suspended_at, terms_accepted_at, terms_version FROM users WHERE id = ?'
   ).bind(claims.sub).first();
 
   if (!user) {
@@ -206,8 +207,68 @@ async function writeCommunityStatsCache(db, stats) {
   }
 }
 
+async function kickUserFromAllRooms(env, userId) {
+  if (!env || !userId) return;
+  const roomCodes = new Set();
+  if (env.DB) {
+    try {
+      const hosted = await env.DB.prepare(
+        'SELECT code FROM study_rooms WHERE host_user_id = ?'
+      ).bind(userId).all();
+      for (const r of hosted?.results || []) {
+        if (r?.code) roomCodes.add(r.code);
+      }
+    } catch {
+      // Best-effort hosted rooms lookup
+    }
+    try {
+      const present = await env.DB.prepare(
+        'SELECT room_code AS code FROM room_presence WHERE user_id = ?'
+      ).bind(userId).all();
+      for (const r of present?.results || []) {
+        if (r?.code) roomCodes.add(r.code);
+      }
+    } catch {
+      // Best-effort room_presence lookup
+    }
+  }
+
+  if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
+    for (const code of roomCodes) {
+      try {
+        await env.STUDY_ROOM.getByName(code).fetch(
+          new Request(`https://do.internal/internal/kick/${encodeURIComponent(userId)}`, { method: 'POST' })
+        );
+      } catch {
+        // Best-effort socket kick
+      }
+    }
+  }
+
+  if (env.DB) {
+    try {
+      await env.DB.prepare('DELETE FROM room_presence WHERE user_id = ?').bind(userId).run();
+    } catch {
+      // Best-effort presence cleanup
+    }
+  }
+}
+
+export async function suspendUser(env, userId, nowMs = Date.now()) {
+  if (!env || !env.DB || !userId) return null;
+  const suspendedAt = new Date(nowMs).toISOString();
+  await env.DB.prepare(
+    'UPDATE users SET suspended_at = ?, token_version = token_version + 1 WHERE id = ?'
+  ).bind(suspendedAt, userId).run();
+  await kickUserFromAllRooms(env, userId);
+  return { ok: true, userId, suspendedAt };
+}
+
 export async function runScheduledMaintenance(env, nowMs = Date.now()) {
   if (!env || !env.DB) return null;
+
+  const stats = await computeCommunityStats(env.DB, nowMs);
+  await writeCommunityStatsCache(env.DB, stats);
 
   const cutoff180Iso = new Date(nowMs - 180 * 86_400_000).toISOString();
   const reportsRes = await env.DB.prepare(
@@ -226,31 +287,61 @@ export async function runScheduledMaintenance(env, nowMs = Date.now()) {
   const purgedRateLimits = Number(rateLimitsRes?.meta?.changes || 0);
 
   const cutoff30Iso = new Date(nowMs - 30 * 86_400_000).toISOString();
+  let purgedPresence = 0;
+  try {
+    const presenceRes = await env.DB.prepare(
+      'DELETE FROM room_presence WHERE connected_at < ?'
+    ).bind(cutoff30Iso).run();
+    purgedPresence = Number(presenceRes?.meta?.changes || 0);
+  } catch {
+    // Ignore if room_presence table is absent in legacy mocks
+  }
+
   const staleRoomsRes = await env.DB.prepare(
-    'SELECT code FROM study_rooms WHERE COALESCE(last_active_at, created_at) < ?'
+    'SELECT code FROM study_rooms WHERE COALESCE(last_active_at, created_at) < ? ORDER BY COALESCE(last_active_at, created_at) ASC LIMIT 200'
   ).bind(cutoff30Iso).all();
-  let purgedRooms = 0;
+  const codesToDelete = [];
+  const touchIso = new Date(nowMs).toISOString();
   for (const r of staleRoomsRes?.results || []) {
+    let resp = null;
     if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
       try {
-        await env.STUDY_ROOM.getByName(r.code).fetch(
+        resp = await env.STUDY_ROOM.getByName(r.code).fetch(
           new Request('https://do.internal/internal/purge', { method: 'POST' })
         );
       } catch {
         // Best-effort DO purge
       }
     }
-    await env.DB.prepare('DELETE FROM study_rooms WHERE code = ?').bind(r.code).run();
-    purgedRooms += 1;
+    if (resp?.status === 409) {
+      try {
+        await env.DB.prepare('UPDATE study_rooms SET last_active_at = ? WHERE code = ?')
+          .bind(touchIso, r.code).run();
+      } catch {
+        // Best-effort active room touch
+      }
+    } else {
+      codesToDelete.push(r.code);
+    }
   }
 
-  const stats = await computeCommunityStats(env.DB, nowMs);
-  await writeCommunityStatsCache(env.DB, stats);
+  let purgedRooms = 0;
+  for (let i = 0; i < codesToDelete.length; i += 50) {
+    const chunk = codesToDelete.slice(i, i + 50);
+    const stmts = chunk.map((code) =>
+      env.DB.prepare('DELETE FROM study_rooms WHERE code = ?').bind(code)
+    );
+    const batchRes = await env.DB.batch(stmts);
+    for (const res of batchRes || []) {
+      purgedRooms += res?.meta && 'changes' in res.meta ? Number(res.meta.changes || 0) : 1;
+    }
+  }
 
   logEvent('maintenance_completed', {
     purgedReports,
     purgedResets,
     purgedRateLimits,
+    purgedPresence,
     purgedRooms,
     members: stats.members,
     totalFocusMinutes: stats.totalFocusMinutes,
@@ -260,6 +351,7 @@ export async function runScheduledMaintenance(env, nowMs = Date.now()) {
     purgedReports,
     purgedResets,
     purgedRateLimits,
+    purgedPresence,
     purgedRooms,
     stats,
   };
@@ -364,16 +456,25 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'room_not_found' }, 404);
     }
 
+    const nowIso = new Date().toISOString();
     try {
       await env.DB.prepare('UPDATE study_rooms SET last_active_at = ? WHERE code = ?')
-        .bind(new Date().toISOString(), roomCode).run();
+        .bind(nowIso, roomCode).run();
     } catch {
       // Best-effort last_active_at touch
+    }
+    try {
+      await env.DB.prepare(
+        'INSERT OR REPLACE INTO room_presence (user_id, room_code, connected_at) VALUES (?, ?, ?)'
+      ).bind(currentUser.id, roomCode, nowIso).run();
+    } catch {
+      // Best-effort room_presence upsert
     }
 
     const stub = env.STUDY_ROOM.getByName(roomCode);
 
     const headers = new Headers(request.headers);
+    headers.set('X-Room-Code', roomCode);
     headers.set('X-User-Id', currentUser.id);
     headers.set('X-User-Nickname', encodeURIComponent(currentUser.nickname));
     headers.set('X-User-FriendCode', currentUser.friend_code);
@@ -436,16 +537,25 @@ export async function handleApiRequest(request, env) {
     }
 
     await env.DB.prepare(
-      `INSERT INTO users (id, email, password_hash, password_salt, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, terms_accepted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-    ).bind(id, email, hashHex, saltHex, nickname, friendCode, JSON.stringify(room), nowIso, nowIso, nowIso, nowIso).run();
+      `INSERT INTO users (id, email, password_hash, password_salt, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, terms_accepted_at, terms_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).bind(id, email, hashHex, saltHex, nickname, friendCode, JSON.stringify(room), nowIso, nowIso, nowIso, nowIso, CURRENT_TERMS_VERSION).run();
 
     const token = await signJwt({ sub: id, tv: 0 }, env.JWT_SECRET);
     logEvent('auth_timing', { route: '/api/auth/register', pbkdf2Ms });
     logEvent('auth_register', { userId: id, friendCode });
     return jsonResponse({
       token,
-      user: { id, email, nickname, friendCode, room },
+      user: {
+        id,
+        email,
+        nickname,
+        friendCode,
+        room,
+        termsAccepted: true,
+        termsVersion: CURRENT_TERMS_VERSION,
+        requiredTermsVersion: CURRENT_TERMS_VERSION,
+      },
     }, 201);
   }
 
@@ -479,7 +589,7 @@ export async function handleApiRequest(request, env) {
     }
 
     const user = await env.DB.prepare(
-      'SELECT id, email, password_hash, password_salt, nickname, friend_code, room_json, updated_at, last_seen_at, is_focusing, token_version, suspended_at FROM users WHERE email = ?'
+      'SELECT id, email, password_hash, password_salt, nickname, friend_code, room_json, updated_at, last_seen_at, is_focusing, token_version, suspended_at, terms_accepted_at, terms_version FROM users WHERE email = ?'
     ).bind(email).first();
 
     const pbkdf2Start = performance.now();
@@ -507,6 +617,9 @@ export async function handleApiRequest(request, env) {
         nickname: pub.nickname,
         friendCode: pub.friendCode,
         room: pub.room,
+        termsAccepted: Boolean(user.terms_accepted_at),
+        termsVersion: user.terms_version || null,
+        requiredTermsVersion: CURRENT_TERMS_VERSION,
       },
     });
   }
@@ -633,24 +746,7 @@ export async function handleApiRequest(request, env) {
       env.DB.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').bind(nowMs, resetRow.id),
     ]);
 
-    if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
-      try {
-        const hostedRooms = await env.DB.prepare(
-          'SELECT code FROM study_rooms WHERE host_user_id = ?'
-        ).bind(user.id).all();
-        for (const r of hostedRooms?.results || []) {
-          try {
-            await env.STUDY_ROOM.getByName(r.code).fetch(
-              new Request(`https://do.internal/internal/kick/${encodeURIComponent(user.id)}`, { method: 'POST' })
-            );
-          } catch {
-            // Best-effort socket kick
-          }
-        }
-      } catch {
-        // Best-effort socket kick
-      }
-    }
+    await kickUserFromAllRooms(env, user.id);
 
     logEvent('password_reset_completed', { userId: user.id });
     return jsonResponse({ ok: true });
@@ -671,7 +767,29 @@ export async function handleApiRequest(request, env) {
         nickname: pub.nickname,
         friendCode: pub.friendCode,
         room: pub.room,
+        termsAccepted: Boolean(currentUser.terms_accepted_at),
+        termsVersion: currentUser.terms_version || null,
+        requiredTermsVersion: CURRENT_TERMS_VERSION,
       },
+    });
+  }
+
+  // POST /api/me/accept-terms
+  if (request.method === 'POST' && path === '/api/me/accept-terms') {
+    const { data, error } = await readJsonBody(request);
+    if (error) return jsonResponse({ error }, 400);
+    if (data.acceptedTerms !== true) {
+      return jsonResponse({ error: 'terms_required' }, 400);
+    }
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      'UPDATE users SET terms_accepted_at = ?, terms_version = ?, updated_at = ? WHERE id = ?'
+    ).bind(nowIso, CURRENT_TERMS_VERSION, nowIso, currentUser.id).run();
+    return jsonResponse({
+      ok: true,
+      termsAccepted: true,
+      termsAcceptedAt: nowIso,
+      termsVersion: CURRENT_TERMS_VERSION,
     });
   }
 
@@ -691,6 +809,8 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'invalid_credentials' }, 401);
     }
 
+    await kickUserFromAllRooms(env, currentUser.id);
+
     if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
       try {
         const hostedRooms = await env.DB.prepare(
@@ -699,7 +819,7 @@ export async function handleApiRequest(request, env) {
         for (const r of hostedRooms?.results || []) {
           try {
             await env.STUDY_ROOM.getByName(r.code).fetch(
-              new Request('https://do.internal/internal/purge', { method: 'POST' })
+              new Request('https://do.internal/internal/purge?force=1', { method: 'POST' })
             );
           } catch {
             // Best-effort DO purge on account deletion

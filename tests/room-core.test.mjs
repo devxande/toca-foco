@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { StudyRoomCore, MESSAGE_RETENTION_MS, IDLE_ROOM_PURGE_MS } from '../server/src/room-core.js';
+import { StudyRoomCore, MESSAGE_RETENTION_MS, IDLE_ROOM_PURGE_MS, REVALIDATE_INTERVAL_MS } from '../server/src/room-core.js';
 
 function createDoSqlAdapter(db) {
   return {
@@ -109,7 +109,9 @@ test('StudyRoomCore Pomodoro start/pause/skip/alarm and chat work cleanly', asyn
   const now = 1_000_000;
   await core.handleMessage({ userId: 'u1', nickname: 'Host', friendCode: 'TOCA-1111' }, JSON.stringify({ type: 'pomo:start' }), now);
   assert.equal(core.getPomoState(now).running, true);
-  assert.equal(alarmTs, now + 1500 * 1000);
+  // When a member is connected, earliest alarm is the 5-min revalidation tick (coexisting with 25-min Pomodoro end)
+  assert.equal(alarmTs, now + REVALIDATE_INTERVAL_MS);
+  assert.equal(core.getPomoState(now).targetEndMs, now + 1500 * 1000);
   assert.equal(sockets[0].sent.length, 1);
   assert.equal(sockets[0].sent[0].type, 'pomo');
   assert.equal(sockets[0].sent[0].pomo.running, true);
