@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { handleApiRequest } from '../server/src/router.js';
+import { handleApiRequest, runScheduledMaintenance } from '../server/src/router.js';
 import { sha256Hex } from '../server/src/auth.js';
 
 function createD1Adapter(db) {
@@ -58,11 +58,13 @@ function setupTestEnv() {
   const m3 = fs.readFileSync(path.resolve('server/migrations/0003_friend_requests_and_security.sql'), 'utf8');
   const m4 = fs.readFileSync(path.resolve('server/migrations/0004_password_resets_and_reports.sql'), 'utf8');
   const m5 = fs.readFileSync(path.resolve('server/migrations/0005_sprint3_security.sql'), 'utf8');
+  const m6 = fs.readFileSync(path.resolve('server/migrations/0006_terms_and_stats.sql'), 'utf8');
   db.exec(m1);
   db.exec(m2);
   db.exec(m3);
   db.exec(m4);
   db.exec(m5);
+  db.exec(m6);
 
   const forwardedRequests = [];
   const env = {
@@ -86,8 +88,8 @@ function setupTestEnv() {
   return { db, env, forwardedRequests };
 }
 
-async function apiReq(env, method, pathname, { token = '', body = undefined, ip = '127.0.0.1' } = {}) {
-  const headers = { 'CF-Connecting-IP': ip };
+async function apiReq(env, method, pathname, { token = '', body = undefined, ip = '127.0.0.1', headers: extraHeaders = {} } = {}) {
+  const headers = { 'CF-Connecting-IP': ip, ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const req = new Request(`https://example.test${pathname}`, {
@@ -115,6 +117,7 @@ test('presence heartbeat, TTL expiry, and friend visit online/offline states', a
       email: 'alice@example.com',
       password: 'password123',
       nickname: 'Alice',
+      acceptedTerms: true,
       room: { mood: 'night', equipped: { rug: 'rug_starlight' } },
     },
   });
@@ -127,6 +130,7 @@ test('presence heartbeat, TTL expiry, and friend visit online/offline states', a
       email: 'bob@example.com',
       password: 'password123',
       nickname: 'Bob',
+      acceptedTerms: true,
       room: { mood: 'morning' },
     },
   });
@@ -219,6 +223,7 @@ test('study room creation persists host, GET /api/rooms/:code returns host room,
       email: 'joao@example.com',
       password: 'password123',
       nickname: 'João Café',
+      acceptedTerms: true,
       room: { mood: 'sunset', weather: 'rain', season: 'autumn', equipped: { lamp: 'lamp_mushroom' } },
     },
   });
@@ -230,6 +235,7 @@ test('study room creation persists host, GET /api/rooms/:code returns host room,
       email: 'maria@example.com',
       password: 'password123',
       nickname: 'Maria',
+      acceptedTerms: true,
     },
   });
   const guestToken = guestReg.data.token;
@@ -261,13 +267,22 @@ test('study room creation persists host, GET /api/rooms/:code returns host room,
   assert.equal(ticketRes.data.expiresInSec, 60);
   const wsTicket = ticketRes.data.ticket;
 
+  // /ws without Upgrade header returns 426 upgrade_required
+  const wsNoUpgrade = await apiReq(env, 'GET', `/api/rooms/${createRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`);
+  assert.equal(wsNoUpgrade.status, 426);
+  assert.equal(wsNoUpgrade.data.error, 'upgrade_required');
+
   // REST route MUST reject WS ticket; WS route MUST reject 30d REST token & wrong-room ticket
   const restWithTicket = await apiReq(env, 'GET', '/api/me', { token: wsTicket });
   assert.equal(restWithTicket.status, 401);
-  const wsWithRestToken = await apiReq(env, 'GET', `/api/rooms/${createRes.data.code}/ws?ticket=${encodeURIComponent(guestToken)}`);
+  const wsWithRestToken = await apiReq(env, 'GET', `/api/rooms/${createRes.data.code}/ws?ticket=${encodeURIComponent(guestToken)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
   assert.equal(wsWithRestToken.status, 401);
   assert.equal(wsWithRestToken.data.error, 'invalid_ws_ticket');
-  const wsWrongRoom = await apiReq(env, 'GET', `/api/rooms/SALA-OTHER123/ws?ticket=${encodeURIComponent(wsTicket)}`);
+  const wsWrongRoom = await apiReq(env, 'GET', `/api/rooms/SALA-OTHER123/ws?ticket=${encodeURIComponent(wsTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
   assert.equal(wsWrongRoom.status, 401);
 
   // Unknown room ticket returns 404
@@ -276,7 +291,9 @@ test('study room creation persists host, GET /api/rooms/:code returns host room,
   assert.equal(forwardedRequests.length, 0);
 
   // Guest connects to WS endpoint with valid ticket and headers contain encoded host & user metadata
-  const wsRes = await apiReq(env, 'GET', `/api/rooms/${createRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`);
+  const wsRes = await apiReq(env, 'GET', `/api/rooms/${createRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
   assert.equal(wsRes.status, 200);
   assert.equal(forwardedRequests.length, 1);
   const fwd = forwardedRequests[0];
@@ -294,18 +311,26 @@ test('Sprint 2 security: 8-char password, rate limiting, reverse-request auto-ac
   // Weak password (< 8 chars) rejected
   const weakReg = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.0.0.1',
-    body: { email: 'weak@example.com', password: '123456', nickname: 'Weak' },
+    body: { email: 'weak@example.com', password: '123456', nickname: 'Weak', acceptedTerms: true },
   });
   assert.equal(weakReg.status, 400);
   assert.equal(weakReg.data.error, 'weak_password');
 
+  // Missing acceptedTerms rejected (A4)
+  const noTermsReg = await apiReq(env, 'POST', '/api/auth/register', {
+    ip: '10.0.0.11',
+    body: { email: 'noterms@example.com', password: 'password123', nickname: 'NoTerms' },
+  });
+  assert.equal(noTermsReg.status, 400);
+  assert.equal(noTermsReg.data.error, 'terms_required');
+
   const u1 = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.0.0.2',
-    body: { email: 'u1@example.com', password: 'password123', nickname: 'UserOne' },
+    body: { email: 'u1@example.com', password: 'password123', nickname: 'UserOne', acceptedTerms: true },
   });
   const u2 = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.0.0.3',
-    body: { email: 'u2@example.com', password: 'password123', nickname: 'UserTwo' },
+    body: { email: 'u2@example.com', password: 'password123', nickname: 'UserTwo', acceptedTerms: true },
   });
   assert.equal(u1.status, 201);
   assert.equal(u2.status, 201);
@@ -367,11 +392,11 @@ test('password reset flow, chat moderation reports, presence write skip, and pub
 
   const u1 = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.1.0.1',
-    body: { email: 'reset@example.com', password: 'oldpassword1', nickname: 'ResetUser' },
+    body: { email: 'reset@example.com', password: 'oldpassword1', nickname: 'ResetUser', acceptedTerms: true },
   });
   const u2 = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.1.0.2',
-    body: { email: 'other@example.com', password: 'password123', nickname: 'OtherUser' },
+    body: { email: 'other@example.com', password: 'password123', nickname: 'OtherUser', acceptedTerms: true },
   });
   assert.equal(u1.status, 201);
   assert.equal(u2.status, 201);
@@ -490,7 +515,7 @@ test('Sprint 3 security: 6-char friend code, token_version revocation (C4), hash
 
   const u1 = await apiReq(env, 'POST', '/api/auth/register', {
     ip: '10.2.0.1',
-    body: { email: 'alice.sec@example.com', password: 'password123', nickname: 'AliceSec' },
+    body: { email: 'alice.sec@example.com', password: 'password123', nickname: 'AliceSec', acceptedTerms: true },
   });
   assert.equal(u1.status, 201);
   assert.match(u1.data.user.friendCode, /^TOCA-[A-Z0-9]{6}$/);
@@ -529,7 +554,9 @@ test('Sprint 3 security: 6-char friend code, token_version revocation (C4), hash
 
   const meWithOld = await apiReq(env, 'GET', '/api/me', { token: oldToken });
   assert.equal(meWithOld.status, 401);
-  const wsWithOldTicket = await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(oldTicket)}`);
+  const wsWithOldTicket = await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(oldTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
   assert.equal(wsWithOldTicket.status, 401);
 
   // New login gets updated token_version and works on /api/me and /ws
@@ -541,7 +568,9 @@ test('Sprint 3 security: 6-char friend code, token_version revocation (C4), hash
   const newToken = loginRes.data.token;
   assert.equal((await apiReq(env, 'GET', '/api/me', { token: newToken })).status, 200);
   const newTicket = (await apiReq(env, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: newToken, body: {} })).data.ticket;
-  assert.equal((await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(newTicket)}`)).status, 200);
+  assert.equal((await apiReq(env, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(newTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  })).status, 200);
 
   // A5: 5 failed reset code attempts invalidate the active reset token
   db.prepare('DELETE FROM rate_limits WHERE bucket = ?').run(`reset:email:${emailHash}`);
@@ -591,6 +620,7 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
       email: 'rep@example.com',
       password: 'password123',
       nickname: 'Reporter',
+      acceptedTerms: true,
       room: { totalFocusMinutes: 125 },
     },
   });
@@ -600,9 +630,14 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
       email: 'off@example.com',
       password: 'password123',
       nickname: 'Offender',
+      acceptedTerms: true,
       room: { totalFocusMinutes: 65 },
     },
   });
+
+  // Age both accounts by 2 days so plausible-minutes cap (16h/day = 1920/user) lets 125 + 65 count honestly
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  db.prepare('UPDATE users SET created_at = ?').run(twoDaysAgo);
 
   // Public community stats endpoint
   const statsRaw = await handleApiRequest(new Request('https://example.test/api/stats/community'), env);
@@ -625,9 +660,21 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
               return Response.json({
                 message: {
                   id: 42,
+                  kind: 'chat',
                   userId: offender.data.user.id,
                   nickname: 'OffenderReal',
                   text: 'actual offensive text',
+                },
+              });
+            }
+            if (url.pathname === '/internal/message/43') {
+              return Response.json({
+                message: {
+                  id: 43,
+                  kind: 'system',
+                  userId: offender.data.user.id,
+                  nickname: 'OffenderReal',
+                  text: 'Offender iniciated Pomodoro',
                 },
               });
             }
@@ -662,6 +709,21 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
   assert.equal(savedVerified.message_id, 42);
   assert.equal(savedVerified.verified, 1);
 
+  // A5: kind:'system' message NEVER counts as verified report against host
+  const sysRep = await apiReq(customEnv, 'POST', '/api/reports', {
+    token: reporter.data.token,
+    body: {
+      reportedUserId: offender.data.user.id,
+      reportedNickname: 'Offender',
+      roomCode: 'SALA-TEST1234',
+      messageId: 43,
+      messageText: 'fake sys report',
+      reason: 'spam',
+    },
+  });
+  assert.equal(sysRep.status, 201);
+  assert.equal(sysRep.data.verified, false);
+
   // A7: unverified report rejects nonexistent reportedUserId with 404 user_not_found
   const ghostRep = await apiReq(customEnv, 'POST', '/api/reports', {
     token: reporter.data.token,
@@ -676,32 +738,32 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
   assert.equal(ghostRep.status, 404);
   assert.equal(ghostRep.data.error, 'user_not_found');
 
-  // A8: suspended account blocked across login, requireUser, and /ws
+  // A8 + v0.3.0 generic 401: suspended account returns generic 401 on login, 403 on requireUser & /ws
   const roomRes = await apiReq(customEnv, 'POST', '/api/rooms', { token: offender.data.token, body: {} });
   const wsTicket = (await apiReq(customEnv, 'POST', `/api/rooms/${roomRes.data.code}/ticket`, { token: offender.data.token, body: {} })).data.ticket;
 
   db.prepare('UPDATE users SET suspended_at = ? WHERE id = ?').run(new Date().toISOString(), offender.data.user.id);
 
-  // Wrong password still returns 401 (no account enumeration)
   const suspWrongPass = await apiReq(customEnv, 'POST', '/api/auth/login', {
     ip: '10.3.1.1',
     body: { email: 'off@example.com', password: 'wrongpassword' },
   });
   assert.equal(suspWrongPass.status, 401);
 
-  // Correct password returns 403 account_suspended
   const suspLogin = await apiReq(customEnv, 'POST', '/api/auth/login', {
     ip: '10.3.1.2',
     body: { email: 'off@example.com', password: 'password123' },
   });
-  assert.equal(suspLogin.status, 403);
-  assert.equal(suspLogin.data.error, 'account_suspended');
+  assert.equal(suspLogin.status, 401);
+  assert.equal(suspLogin.data.error, 'invalid_credentials');
 
   const suspMe = await apiReq(customEnv, 'GET', '/api/me', { token: offender.data.token });
   assert.equal(suspMe.status, 403);
   assert.equal(suspMe.data.error, 'account_suspended');
 
-  const suspWs = await apiReq(customEnv, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`);
+  const suspWs = await apiReq(customEnv, 'GET', `/api/rooms/${roomRes.data.code}/ws?ticket=${encodeURIComponent(wsTicket)}`, {
+    headers: { Upgrade: 'websocket' },
+  });
   assert.equal(suspWs.status, 403);
   assert.equal(suspWs.data.error, 'account_suspended');
 
@@ -720,4 +782,90 @@ test('Sprint 3 security: login pure-email rate limit (A6), report DO verificatio
   });
   assert.equal(emailThrottled.status, 429);
   assert.equal(emailThrottled.data.error, 'rate_limited');
+});
+
+test('v0.3.0 audit: C2 community spoofing cap, C4 scheduled maintenance purge, and A2 ticket rate limit', async () => {
+  const { db, env } = setupTestEnv();
+  const purgedRoomCalls = [];
+  const customEnv = {
+    ...env,
+    STUDY_ROOM: {
+      getByName(name) {
+        return {
+          async fetch(req) {
+            const url = new URL(req.url);
+            if (url.pathname === '/internal/purge' && req.method === 'POST') {
+              purgedRoomCalls.push(name);
+            }
+            return Response.json({ ok: true });
+          },
+        };
+      },
+    },
+  };
+
+  // Fresh account trying to spoof 9,999,999 minutes gets capped by account age (~0 min)
+  const spoofer = await apiReq(customEnv, 'POST', '/api/auth/register', {
+    ip: '10.5.0.1',
+    body: {
+      email: 'spoofer@example.com',
+      password: 'password123',
+      nickname: 'Spoofer',
+      acceptedTerms: true,
+      room: { totalFocusMinutes: 9_999_999 },
+    },
+  });
+  assert.equal(spoofer.status, 201);
+  const accRow = db.prepare('SELECT terms_accepted_at FROM users WHERE id = ?').get(spoofer.data.user.id);
+  assert.ok(accRow.terms_accepted_at, 'terms_accepted_at stored on register');
+
+  const statsFresh = await (await handleApiRequest(new Request('https://example.test/api/stats/community'), customEnv)).json();
+  assert.equal(statsFresh.members, 1);
+  assert.equal(statsFresh.totalFocusMinutes, 0);
+
+  // Even a 2-day-old account claiming 10M minutes is capped at 2 * 16 * 60 = 1920 minutes
+  db.prepare('DELETE FROM community_stats_cache').run();
+  db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(
+    new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    spoofer.data.user.id
+  );
+  const statsCapped = await (await handleApiRequest(new Request('https://example.test/api/stats/community'), customEnv)).json();
+  assert.equal(statsCapped.totalFocusMinutes, 1920);
+  assert.equal(statsCapped.totalFocusHours, 32);
+
+  // C4: insert old chat_reports (> 180d), expired password_resets, expired rate_limits, and > 30d idle room
+  const nowMs = Date.now();
+  const oldIso = new Date(nowMs - 181 * 86_400_000).toISOString();
+  const recentIso = new Date(nowMs - 5 * 86_400_000).toISOString();
+  db.prepare(
+    `INSERT INTO chat_reports (id, reporter_id, reported_user_id, reported_nickname, room_code, message_text, reason, created_at)
+     VALUES (?, ?, ?, 'Spoofer', 'SALA-OLD', 'old msg', 'spam', ?),
+            (?, ?, ?, 'Spoofer', 'SALA-NEW', 'new msg', 'spam', ?)`
+  ).run('rep-old', spoofer.data.user.id, spoofer.data.user.id, oldIso, 'rep-new', spoofer.data.user.id, spoofer.data.user.id, recentIso);
+
+  db.prepare(
+    `INSERT INTO study_rooms (code, host_user_id, created_at, last_active_at)
+     VALUES ('SALA-IDLEOLD', ?, ?, ?), ('SALA-ACTIVES', ?, ?, ?)`
+  ).run(
+    spoofer.data.user.id, oldIso, new Date(nowMs - 31 * 86_400_000).toISOString(),
+    spoofer.data.user.id, recentIso, recentIso
+  );
+
+  const maint = await runScheduledMaintenance(customEnv, nowMs);
+  assert.equal(maint.purgedReports, 1);
+  assert.equal(maint.purgedRooms, 1);
+  assert.deepEqual(purgedRoomCalls, ['SALA-IDLEOLD']);
+  assert.equal(db.prepare('SELECT id FROM chat_reports WHERE id = ?').get('rep-old'), undefined);
+  assert.ok(db.prepare('SELECT id FROM chat_reports WHERE id = ?').get('rep-new'));
+  assert.equal(db.prepare('SELECT code FROM study_rooms WHERE code = ?').get('SALA-IDLEOLD'), undefined);
+  assert.ok(db.prepare('SELECT code FROM study_rooms WHERE code = ?').get('SALA-ACTIVES'));
+
+  // A2: ticket rate limit (30/15m per user -> 31st returns 429)
+  for (let i = 0; i < 30; i++) {
+    const t = await apiReq(customEnv, 'POST', '/api/rooms/SALA-ACTIVES/ticket', { token: spoofer.data.token, body: {} });
+    assert.equal(t.status, 200);
+  }
+  const t31 = await apiReq(customEnv, 'POST', '/api/rooms/SALA-ACTIVES/ticket', { token: spoofer.data.token, body: {} });
+  assert.equal(t31.status, 429);
+  assert.equal(t31.data.error, 'rate_limited');
 });

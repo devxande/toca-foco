@@ -168,6 +168,103 @@ function formatPublicProfile(row, nowMs = Date.now()) {
   };
 }
 
+export async function computeCommunityStats(db, nowMs = Date.now()) {
+  const updatedAt = new Date(nowMs).toISOString();
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS members,
+            COALESCE(SUM(
+              MIN(
+                MAX(0, CAST(COALESCE(json_extract(room_json, '$.totalFocusMinutes'), 0) AS INTEGER)),
+                CAST(MAX(0, (julianday(?) - julianday(created_at)) * 16 * 60) AS INTEGER)
+              )
+            ), 0) AS total_focus_minutes
+     FROM users
+     WHERE suspended_at IS NULL`
+  ).bind(updatedAt).first();
+  const members = Math.max(0, Number(row?.members) || 0);
+  const totalFocusMinutes = Math.max(0, Number(row?.total_focus_minutes) || 0);
+  return {
+    members,
+    totalFocusMinutes,
+    totalFocusHours: Math.floor(totalFocusMinutes / 60),
+    updatedAt,
+  };
+}
+
+async function writeCommunityStatsCache(db, stats) {
+  try {
+    await db.prepare(
+      `INSERT INTO community_stats_cache (id, members, total_focus_minutes, updated_at)
+       VALUES (1, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         members = excluded.members,
+         total_focus_minutes = excluded.total_focus_minutes,
+         updated_at = excluded.updated_at`
+    ).bind(stats.members, stats.totalFocusMinutes, stats.updatedAt).run();
+  } catch {
+    // Ignore if cache table is unavailable in minimal mocks
+  }
+}
+
+export async function runScheduledMaintenance(env, nowMs = Date.now()) {
+  if (!env || !env.DB) return null;
+
+  const cutoff180Iso = new Date(nowMs - 180 * 86_400_000).toISOString();
+  const reportsRes = await env.DB.prepare(
+    'DELETE FROM chat_reports WHERE created_at < ?'
+  ).bind(cutoff180Iso).run();
+  const purgedReports = Number(reportsRes?.meta?.changes || 0);
+
+  const resetsRes = await env.DB.prepare(
+    'DELETE FROM password_resets WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)'
+  ).bind(nowMs, nowMs - 7 * 86_400_000).run();
+  const purgedResets = Number(resetsRes?.meta?.changes || 0);
+
+  const rateLimitsRes = await env.DB.prepare(
+    'DELETE FROM rate_limits WHERE reset_at < ?'
+  ).bind(nowMs).run();
+  const purgedRateLimits = Number(rateLimitsRes?.meta?.changes || 0);
+
+  const cutoff30Iso = new Date(nowMs - 30 * 86_400_000).toISOString();
+  const staleRoomsRes = await env.DB.prepare(
+    'SELECT code FROM study_rooms WHERE COALESCE(last_active_at, created_at) < ?'
+  ).bind(cutoff30Iso).all();
+  let purgedRooms = 0;
+  for (const r of staleRoomsRes?.results || []) {
+    if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
+      try {
+        await env.STUDY_ROOM.getByName(r.code).fetch(
+          new Request('https://do.internal/internal/purge', { method: 'POST' })
+        );
+      } catch {
+        // Best-effort DO purge
+      }
+    }
+    await env.DB.prepare('DELETE FROM study_rooms WHERE code = ?').bind(r.code).run();
+    purgedRooms += 1;
+  }
+
+  const stats = await computeCommunityStats(env.DB, nowMs);
+  await writeCommunityStatsCache(env.DB, stats);
+
+  logEvent('maintenance_completed', {
+    purgedReports,
+    purgedResets,
+    purgedRateLimits,
+    purgedRooms,
+    members: stats.members,
+    totalFocusMinutes: stats.totalFocusMinutes,
+  });
+
+  return {
+    purgedReports,
+    purgedResets,
+    purgedRateLimits,
+    purgedRooms,
+    stats,
+  };
+}
+
 export async function handleApiRequest(request, env) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -193,14 +290,33 @@ export async function handleApiRequest(request, env) {
 
   // GET /api/stats/community (public aggregate metrics)
   if (request.method === 'GET' && path === '/api/stats/community') {
-    const row = await env.DB.prepare(
-      `SELECT COUNT(*) AS members,
-              COALESCE(SUM(CAST(COALESCE(json_extract(room_json, '$.totalFocusMinutes'), 0) AS INTEGER)), 0) AS total_focus_minutes
-       FROM users`
-    ).first();
-    const totalFocusMinutes = Math.max(0, Number(row?.total_focus_minutes) || 0);
-    const totalFocusHours = Math.floor(totalFocusMinutes / 60);
-    const members = Math.max(0, Number(row?.members) || 0);
+    const nowMs = Date.now();
+    let cached = null;
+    try {
+      cached = await env.DB.prepare(
+        'SELECT members, total_focus_minutes, updated_at FROM community_stats_cache WHERE id = 1'
+      ).first();
+    } catch {
+      cached = null;
+    }
+
+    const cachedTs = cached?.updated_at ? Date.parse(cached.updated_at) : NaN;
+    let totalFocusMinutes;
+    let totalFocusHours;
+    let members;
+
+    if (cached && Number.isFinite(cachedTs) && (nowMs - cachedTs) < 300_000) {
+      members = Math.max(0, Number(cached.members) || 0);
+      totalFocusMinutes = Math.max(0, Number(cached.total_focus_minutes) || 0);
+      totalFocusHours = Math.floor(totalFocusMinutes / 60);
+    } else {
+      const stats = await computeCommunityStats(env.DB, nowMs);
+      await writeCommunityStatsCache(env.DB, stats);
+      members = stats.members;
+      totalFocusMinutes = stats.totalFocusMinutes;
+      totalFocusHours = stats.totalFocusHours;
+    }
+
     return jsonResponse(
       { ok: true, totalFocusMinutes, totalFocusHours, members },
       200,
@@ -213,6 +329,9 @@ export async function handleApiRequest(request, env) {
   if (request.method === 'GET' && wsMatch) {
     if (!env.STUDY_ROOM) {
       return jsonResponse({ error: 'rooms_unavailable' }, 503);
+    }
+    if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+      return jsonResponse({ error: 'upgrade_required' }, 426);
     }
     const roomCode = wsMatch[1].toUpperCase();
     const ticket = (url.searchParams.get('ticket') || '').trim();
@@ -245,12 +364,20 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'room_not_found' }, 404);
     }
 
+    try {
+      await env.DB.prepare('UPDATE study_rooms SET last_active_at = ? WHERE code = ?')
+        .bind(new Date().toISOString(), roomCode).run();
+    } catch {
+      // Best-effort last_active_at touch
+    }
+
     const stub = env.STUDY_ROOM.getByName(roomCode);
 
     const headers = new Headers(request.headers);
     headers.set('X-User-Id', currentUser.id);
     headers.set('X-User-Nickname', encodeURIComponent(currentUser.nickname));
     headers.set('X-User-FriendCode', currentUser.friend_code);
+    headers.set('X-User-Token-Version', String(Number(currentUser.token_version) || 0));
     headers.set('X-Room-Host-Id', hostRow.host_user_id);
     headers.set('X-Room-Host-Nickname', encodeURIComponent(hostRow.host_nickname || 'Host'));
     headers.set('X-Room-Host-FriendCode', hostRow.host_friend_code || '');
@@ -286,6 +413,9 @@ export async function handleApiRequest(request, env) {
     if (nickname.length < 2) {
       return jsonResponse({ error: 'invalid_nickname' }, 400);
     }
+    if (data.acceptedTerms !== true) {
+      return jsonResponse({ error: 'terms_required' }, 400);
+    }
 
     const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
     if (existing) {
@@ -306,9 +436,9 @@ export async function handleApiRequest(request, env) {
     }
 
     await env.DB.prepare(
-      `INSERT INTO users (id, email, password_hash, password_salt, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-    ).bind(id, email, hashHex, saltHex, nickname, friendCode, JSON.stringify(room), nowIso, nowIso, nowIso).run();
+      `INSERT INTO users (id, email, password_hash, password_salt, nickname, friend_code, room_json, created_at, updated_at, last_seen_at, is_focusing, terms_accepted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+    ).bind(id, email, hashHex, saltHex, nickname, friendCode, JSON.stringify(room), nowIso, nowIso, nowIso, nowIso).run();
 
     const token = await signJwt({ sub: id, tv: 0 }, env.JWT_SECRET);
     logEvent('auth_timing', { route: '/api/auth/register', pbkdf2Ms });
@@ -358,11 +488,8 @@ export async function handleApiRequest(request, env) {
     if (user) {
       logEvent('auth_timing', { route: '/api/auth/login', pbkdf2Ms });
     }
-    if (!user || !passwordOk) {
+    if (!user || !passwordOk || user.suspended_at) {
       return jsonResponse({ error: 'invalid_credentials' }, 401);
-    }
-    if (user.suspended_at) {
-      return jsonResponse({ error: 'account_suspended' }, 403);
     }
 
     const nowIso = new Date().toISOString();
@@ -506,6 +633,25 @@ export async function handleApiRequest(request, env) {
       env.DB.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').bind(nowMs, resetRow.id),
     ]);
 
+    if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
+      try {
+        const hostedRooms = await env.DB.prepare(
+          'SELECT code FROM study_rooms WHERE host_user_id = ?'
+        ).bind(user.id).all();
+        for (const r of hostedRooms?.results || []) {
+          try {
+            await env.STUDY_ROOM.getByName(r.code).fetch(
+              new Request(`https://do.internal/internal/kick/${encodeURIComponent(user.id)}`, { method: 'POST' })
+            );
+          } catch {
+            // Best-effort socket kick
+          }
+        }
+      } catch {
+        // Best-effort socket kick
+      }
+    }
+
     logEvent('password_reset_completed', { userId: user.id });
     return jsonResponse({ ok: true });
   }
@@ -545,13 +691,33 @@ export async function handleApiRequest(request, env) {
       return jsonResponse({ error: 'invalid_credentials' }, 401);
     }
 
+    if (env.STUDY_ROOM && typeof env.STUDY_ROOM.getByName === 'function') {
+      try {
+        const hostedRooms = await env.DB.prepare(
+          'SELECT code FROM study_rooms WHERE host_user_id = ?'
+        ).bind(currentUser.id).all();
+        for (const r of hostedRooms?.results || []) {
+          try {
+            await env.STUDY_ROOM.getByName(r.code).fetch(
+              new Request('https://do.internal/internal/purge', { method: 'POST' })
+            );
+          } catch {
+            // Best-effort DO purge on account deletion
+          }
+        }
+      } catch {
+        // Best-effort DO purge on account deletion
+      }
+    }
+
     const emailHash = await sha256Hex(String(currentUser.email || '').trim().toLowerCase());
     await env.DB.batch([
       env.DB.prepare('DELETE FROM users WHERE id = ?').bind(currentUser.id),
-      env.DB.prepare('DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?, ?)').bind(
+      env.DB.prepare('DELETE FROM rate_limits WHERE bucket IN (?, ?, ?, ?, ?, ?, ?)').bind(
         `friend_add:user:${currentUser.id}`,
         `room_create:user:${currentUser.id}`,
         `report:user:${currentUser.id}`,
+        `ws_ticket:user:${currentUser.id}`,
         `login:email:${emailHash}`,
         `forgot:email:${emailHash}`,
         `reset:email:${emailHash}`
@@ -653,7 +819,7 @@ export async function handleApiRequest(request, env) {
         if (msgResp && msgResp.ok) {
           const payload = await msgResp.json();
           const msg = payload && payload.message;
-          if (msg && msg.userId) {
+          if (msg && msg.kind === 'chat' && msg.userId) {
             finalReportedUserId = String(msg.userId).trim().slice(0, 64);
             finalReportedNickname = String(msg.nickname || '').trim().slice(0, 24);
             finalMessageText = String(msg.text || '').trim().slice(0, 240);
@@ -907,8 +1073,8 @@ export async function handleApiRequest(request, env) {
     }
     const nowIso = new Date().toISOString();
     await env.DB.prepare(
-      'INSERT INTO study_rooms (code, host_user_id, created_at) VALUES (?, ?, ?)'
-    ).bind(code, currentUser.id, nowIso).run();
+      'INSERT INTO study_rooms (code, host_user_id, created_at, last_active_at) VALUES (?, ?, ?, ?)'
+    ).bind(code, currentUser.id, nowIso, nowIso).run();
     await env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(nowIso, currentUser.id).run();
 
     const host = formatPublicProfile({ ...currentUser, last_seen_at: nowIso });
@@ -919,12 +1085,23 @@ export async function handleApiRequest(request, env) {
   // POST /api/rooms/:code/ticket (60s stateless WS ticket)
   const ticketMatch = path.match(/^\/api\/rooms\/([A-Za-z0-9_-]{3,24})\/ticket$/);
   if (request.method === 'POST' && ticketMatch) {
+    const ticketLimit = await checkRateLimit(env.DB, `ws_ticket:user:${currentUser.id}`, 30, 15 * 60_000);
+    if (!ticketLimit.allowed) {
+      return jsonResponse({ error: 'rate_limited', retryAfterSec: ticketLimit.retryAfterSec }, 429);
+    }
+
     const roomCode = ticketMatch[1].toUpperCase();
     const roomRow = await env.DB.prepare(
       'SELECT code FROM study_rooms WHERE code = ?'
     ).bind(roomCode).first();
     if (!roomRow) {
       return jsonResponse({ error: 'room_not_found' }, 404);
+    }
+    try {
+      await env.DB.prepare('UPDATE study_rooms SET last_active_at = ? WHERE code = ?')
+        .bind(new Date().toISOString(), roomCode).run();
+    } catch {
+      // Best-effort last_active_at touch
     }
     const ticket = await signJwt(
       { sub: currentUser.id, room: roomCode, aud: 'ws', tv: Number(currentUser.token_version) || 0 },

@@ -32,7 +32,10 @@
       "tag": "v1",
       "new_sqlite_classes": ["StudyRoomDO"]
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["0 4 * * *"]
+  }
   // IMPORTANT: Set JWT_SECRET via `wrangler secret put JWT_SECRET` for remote deploys,
   // or create a git-ignored `server/.dev.vars` (`JWT_SECRET=...`) for local `wrangler dev`.
 }

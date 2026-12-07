@@ -35,6 +35,7 @@ jobs:
             preload.js \
             src/storage.js \
             src/updater.js \
+            src/window-utils.js \
             site/app.js \
             scripts/generate-icon.mjs \
             scripts/release-sign-check.mjs \

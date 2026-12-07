@@ -3,13 +3,16 @@
 const MAX_CHAT_HISTORY = 80;
 const CHAT_RATE_LIMIT_MS = 1000;
 const POMO_RATE_LIMIT_MS = 1000;
+export const MESSAGE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const IDLE_ROOM_PURGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class StudyRoomCore {
-  constructor({ sql, getSockets, setAlarm, deleteAlarm }) {
+  constructor({ sql, getSockets, setAlarm, deleteAlarm, deleteAll = null }) {
     this.sql = sql;
     this.getSockets = getSockets;
     this.setAlarm = setAlarm;
     this.deleteAlarm = deleteAlarm;
+    this.deleteAll = deleteAll;
     this.lastChatByUser = new Map();
     this.lastPomoByUser = new Map();
 
@@ -105,7 +108,15 @@ export class StudyRoomCore {
     };
   }
 
-  getMessages() {
+  purgeExpiredMessages(nowMs = Date.now()) {
+    const cutoff = nowMs - MESSAGE_RETENTION_MS;
+    this.sql.exec('DELETE FROM room_messages WHERE created_at < ?', cutoff);
+  }
+
+  getMessages(nowMs = null) {
+    if (Number.isFinite(nowMs)) {
+      this.purgeExpiredMessages(nowMs);
+    }
     const rows = this.sql.exec(
       `SELECT id, user_id, nickname, friend_code, text, kind, system_key, created_at
        FROM room_messages
@@ -251,9 +262,20 @@ export class StudyRoomCore {
       host: this.getHost(),
       pomo: this.getPomoState(nowMs),
       members: this.getMembers(),
-      messages: this.getMessages(),
+      messages: this.getMessages(nowMs),
       ...extra,
     };
+  }
+
+  async scheduleIdlePurgeIfEmpty(nowMs = Date.now()) {
+    if (this.getMembers().length === 0 && !this.readRow().running) {
+      this.sql.exec('UPDATE room_state SET updated_at = ? WHERE id = 1', nowMs);
+      if (this.setAlarm) {
+        await this.setAlarm(nowMs + IDLE_ROOM_PURGE_MS);
+      }
+      return true;
+    }
+    return false;
   }
 
   sendSnapshotToSocket(ws, nowMs = Date.now()) {
@@ -449,8 +471,16 @@ export class StudyRoomCore {
   }
 
   async onAlarm(nowMs = Date.now()) {
+    this.purgeExpiredMessages(nowMs);
     const row = this.readRow();
-    if (!row.running) return;
+    if (!row.running) {
+      if (this.getMembers().length === 0 && (nowMs - Number(row.updated_at || 0)) >= IDLE_ROOM_PURGE_MS - 1000) {
+        if (typeof this.deleteAll === 'function') {
+          await this.deleteAll();
+        }
+      }
+      return;
+    }
     if (Number(row.target_end_ms) > nowMs + 1000) {
       await this.setAlarm(Number(row.target_end_ms));
       return;
@@ -487,5 +517,6 @@ export class StudyRoomCore {
       phaseCompleted: completedPhase,
       message: sysMsg,
     });
+    await this.scheduleIdlePurgeIfEmpty(nowMs);
   }
 }

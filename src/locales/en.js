@@ -359,4 +359,10 @@ export const EN = {
   dockOpenSocialBtn: 'Open Social',
   copyDiagBtn: '📋 Copy diagnostics',
   copyDiagToast: 'Diagnostics copied to clipboard!',
+  socialTermsAcceptLabel: 'I am 13+ years old and accept the Terms and Privacy Policy',
+  socialErrTermsRequired: 'Please confirm you are 13+ and accept the Terms and Privacy Policy.',
+  socialRoomReplaced: 'You joined this room from another session.',
+  socialSessionRevoked: 'Your session expired or was revoked. Please sign in again.',
+  socialRoomDeleted: 'This room has been closed.',
+  socialHiddenGuestsBadge: '+{count}',
 };

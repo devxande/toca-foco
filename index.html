@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss: http://127.0.0.1:*; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; object-src 'none';"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* https://toca-foco-api.tocafoco.workers.dev wss://toca-foco-api.tocafoco.workers.dev https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.github.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; object-src 'none'; base-uri 'none'; form-action 'none';"
   />
   <title>Toca Foco</title>
   <link rel="stylesheet" href="style.css" />
@@ -425,6 +425,10 @@
           <label class="num-field">
             <span data-i18n="socialPasswordLabel">Senha</span>
             <input id="input-social-password" type="password" maxlength="128" placeholder="••••••" />
+          </label>
+          <label id="social-terms-field" class="toggle-field social-terms-field hidden">
+            <input id="chk-social-terms" type="checkbox" />
+            <span data-i18n="socialTermsAcceptLabel">Tenho 13 anos ou mais e aceito os Termos e a Privacidade</span>
           </label>
           <button id="btn-social-submit" class="seg-btn active" data-i18n="socialLoginBtn">Entrar na conta</button>
           <button id="btn-social-forgot" class="social-link-btn" data-i18n="socialForgotBtn">Esqueci minha senha</button>

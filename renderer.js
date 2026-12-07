@@ -150,6 +150,8 @@ const socialNickField = document.getElementById('social-nick-field');
 const inputSocialNickname = document.getElementById('input-social-nickname');
 const inputSocialEmail = document.getElementById('input-social-email');
 const inputSocialPassword = document.getElementById('input-social-password');
+const socialTermsField = document.getElementById('social-terms-field');
+const chkSocialTerms = document.getElementById('chk-social-terms');
 const btnSocialSubmit = document.getElementById('btn-social-submit');
 const btnSocialForgot = document.getElementById('btn-social-forgot');
 const socialAuthError = document.getElementById('social-auth-error');
@@ -1360,6 +1362,7 @@ function mapSocialError(errCode) {
     rate_limited: 'socialErrRateLimited',
     cannot_add_self: 'socialErrSelfFriend',
     invalid_reset_code: 'socialErrInvalidResetCode',
+    terms_required: 'socialErrTermsRequired',
     room_full: 'socialRoomFull',
     account_suspended: 'socialAccountSuspended',
     offline: 'socialErrOffline',
@@ -1382,6 +1385,7 @@ function renderSocialUI() {
     btn.classList.toggle('active', btn.dataset.socialAuthTab === socialAuthMode);
   });
   if (socialNickField) socialNickField.classList.toggle('hidden', socialAuthMode !== 'register');
+  if (socialTermsField) socialTermsField.classList.toggle('hidden', socialAuthMode !== 'register');
   if (btnSocialForgot) btnSocialForgot.classList.toggle('hidden', socialAuthMode !== 'login');
   if (btnSocialSubmit) {
     btnSocialSubmit.textContent = t(socialAuthMode === 'register' ? 'socialRegisterBtn' : 'socialLoginBtn');
@@ -1653,10 +1657,15 @@ function updateSocialBannerUI() {
   if (!visitBanner || !visitBannerText) return;
   if (roomClient.roomCode) {
     const hostName = roomHostProfile?.nickname || roomHostMeta?.nickname || '...';
-    visitBannerText.textContent = t('socialStudyRoomBanner', {
+    let bannerText = t('socialStudyRoomBanner', {
       code: roomClient.roomCode,
       host: hostName,
     });
+    const hiddenCount = scene3d.getHiddenGuestCount();
+    if (hiddenCount > 0) {
+      bannerText += ` · ${t('socialHiddenGuestsBadge', { count: hiddenCount })}`;
+    }
+    visitBannerText.textContent = bannerText;
     if (btnReturnHome) btnReturnHome.textContent = t('socialLeaveRoomBtn');
     visitBanner.classList.remove('hidden');
     return;
@@ -1904,7 +1913,11 @@ function renderDockUI() {
 
 function renderRoomMembersAndChat() {
   if (socialRoomMembersEl) {
-    socialRoomMembersEl.textContent = t('socialRoomMembers', { count: Math.max(1, roomMembers.length) });
+    const baseMembers = t('socialRoomMembers', { count: Math.max(1, roomMembers.length) });
+    const hiddenCount = scene3d.getHiddenGuestCount();
+    socialRoomMembersEl.textContent = hiddenCount > 0
+      ? `${baseMembers} (${t('socialHiddenGuestsBadge', { count: hiddenCount })})`
+      : baseMembers;
   }
   updateRoomControlsPermission();
   if (socialRoomMemberChipsEl) {
@@ -1994,6 +2007,17 @@ function ensureStudyRoomHostLoaded() {
   }
 }
 
+let roomFatalToastShown = false;
+
+function mapRoomErrorOrCloseToKey({ errorCode = '', closeCode = 0 } = {}) {
+  if (errorCode === 'room_full' || closeCode === 4001) return 'socialRoomFull';
+  if (closeCode === 4000) return 'socialRoomReplaced';
+  if (errorCode === 'session_revoked' || closeCode === 4002) return 'socialSessionRevoked';
+  if (closeCode === 4003) return 'socialRoomDeleted';
+  if (errorCode === 'account_suspended') return 'socialAccountSuspended';
+  return null;
+}
+
 const roomClient = new StudyRoomClient({
   fetchTicket: async (roomCode) => {
     const sc = getSocialState();
@@ -2071,7 +2095,19 @@ const roomClient = new StudyRoomClient({
     syncStudyRoomAvatars3D();
     renderRoomMembersAndChat();
   },
-  onStatusChange: ({ state, roomCode, attempt }) => {
+  onError: (msg) => {
+    const errCode = msg?.code || msg?.error || '';
+    const key = mapRoomErrorOrCloseToKey({ errorCode: errCode });
+    const text = key ? t(key) : (errCode ? mapSocialError(errCode) : '');
+    if (key === 'socialRoomFull' || key === 'socialSessionRevoked' || key === 'socialAccountSuspended') {
+      roomFatalToastShown = true;
+      leaveStudyRoom({ silent: true });
+      if (text) showToast(text);
+    } else if (text) {
+      showToast(text);
+    }
+  },
+  onStatusChange: ({ state, roomCode, attempt, code }) => {
     renderSocialUI();
     renderDockUI();
     if (state === 'connected') {
@@ -2081,6 +2117,14 @@ const roomClient = new StudyRoomClient({
     } else if (state === 'reconnect_failed') {
       leaveStudyRoom({ silent: true });
       showToast(t('socialRoomReconnectFailed'));
+    } else if (state === 'closed') {
+      const key = mapRoomErrorOrCloseToKey({ closeCode: code });
+      const shouldToast = !roomFatalToastShown;
+      roomFatalToastShown = false;
+      leaveStudyRoom({ silent: true });
+      if (shouldToast) {
+        showToast(t(key || 'socialRoomDisconnected'));
+      }
     } else if (state === 'disconnected') {
       clearInterval(roomTickTimer);
       roomTickTimer = null;
@@ -2121,6 +2165,7 @@ async function joinStudyRoom(code, preloadedHost = null) {
   roomPomoSnapshot = null;
   roomHostMeta = null;
   roomHostProfile = null;
+  roomFatalToastShown = false;
 
   roomClient.connect({ apiUrl: sc.apiUrl, roomCode: cleanCode, ticket: ticketRes.data.ticket });
   clearInterval(roomTickTimer);
@@ -2371,6 +2416,9 @@ btnReturnHome.addEventListener('click', () => {
 socialAuthTabButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     socialAuthMode = btn.dataset.socialAuthTab === 'register' ? 'register' : 'login';
+    if (chkSocialTerms && socialAuthMode !== 'register') {
+      chkSocialTerms.checked = false;
+    }
     if (socialAuthError) socialAuthError.classList.add('hidden');
     renderSocialUI();
   });
@@ -2390,8 +2438,16 @@ btnSocialSubmit.addEventListener('click', async () => {
   const sc = getSocialState();
   if (socialAuthError) socialAuthError.classList.add('hidden');
 
+  if (socialAuthMode === 'register' && chkSocialTerms && !chkSocialTerms.checked) {
+    if (socialAuthError) {
+      socialAuthError.textContent = t('socialErrTermsRequired');
+      socialAuthError.classList.remove('hidden');
+    }
+    return;
+  }
+
   const res = socialAuthMode === 'register'
-    ? await apiRegister(sc.apiUrl, { email, password, nickname, room: buildLocalRoomSnapshot() })
+    ? await apiRegister(sc.apiUrl, { email, password, nickname, room: buildLocalRoomSnapshot(), acceptedTerms: true })
     : await apiLogin(sc.apiUrl, { email, password });
 
   if (!res.ok || !res.data?.token) {
@@ -2402,6 +2458,7 @@ btnSocialSubmit.addEventListener('click', async () => {
     return;
   }
   inputSocialPassword.value = '';
+  if (chkSocialTerms) chkSocialTerms.checked = false;
   resetViewOpen = false;
   await updateSocialState({ token: res.data.token, user: res.data.user });
   startPresenceHeartbeat();
@@ -2766,13 +2823,28 @@ if (inputDockChat) {
 }
 
 let notesDebounce = null;
+let notesDirty = false;
+
+async function flushPendingNotes() {
+  if (!dockNotesInput || !notesDirty) return;
+  clearTimeout(notesDebounce);
+  notesDebounce = null;
+  notesDirty = false;
+  try {
+    await platform.setNotes(dockNotesInput.value);
+    if (dockSavedBadge) dockSavedBadge.textContent = t('dockSavedLabel');
+  } catch {
+    // Ignore save error during unload
+  }
+}
+
 if (dockNotesInput) {
   dockNotesInput.addEventListener('input', () => {
+    notesDirty = true;
     if (dockSavedBadge) dockSavedBadge.textContent = '...';
     clearTimeout(notesDebounce);
-    notesDebounce = setTimeout(async () => {
-      await platform.setNotes(dockNotesInput.value);
-      if (dockSavedBadge) dockSavedBadge.textContent = t('dockSavedLabel');
+    notesDebounce = setTimeout(() => {
+      flushPendingNotes();
     }, 300);
   });
 }
@@ -3154,11 +3226,16 @@ platform.onCaptureCommand(({ mood, forceHud }) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopLoop();
-  else startLoop();
+  if (document.hidden) {
+    flushPendingNotes();
+    stopLoop();
+  } else {
+    startLoop();
+  }
 });
 
 window.addEventListener('beforeunload', () => {
+  flushPendingNotes();
   const sc = getSocialState();
   if (!sc.token) return;
   const base = String(sc.apiUrl || DEFAULT_SOCIAL_API_URL).trim().replace(/\/+$/, '');

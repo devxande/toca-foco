@@ -359,4 +359,10 @@ export const PT_BR = {
   dockOpenSocialBtn: 'Abrir Social',
   copyDiagBtn: '📋 Copiar diagnóstico',
   copyDiagToast: 'Diagnóstico copiado para a área de transferência!',
+  socialTermsAcceptLabel: 'Tenho 13 anos ou mais e aceito os Termos e a Privacidade',
+  socialErrTermsRequired: 'Confirme que tem 13 anos ou mais e aceita os Termos e a Privacidade.',
+  socialRoomReplaced: 'Você entrou nesta sala em outra sessão.',
+  socialSessionRevoked: 'Sua sessão expirou ou foi revogada. Entre novamente.',
+  socialRoomDeleted: 'Esta sala foi encerrada.',
+  socialHiddenGuestsBadge: '+{count}',
 };

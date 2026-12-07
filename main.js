@@ -30,6 +30,7 @@ const {
 } = require('./src/storage');
 const pkg = require('./package.json');
 const { createUpdaterController } = require('./src/updater');
+const { isAllowedNavigationUrl, computeDockBounds } = require('./src/window-utils');
 
 const MODES = {
   '1x': { width: 320, height: 180 },
@@ -278,9 +279,12 @@ function createCatTrayIcon() {
   return nativeImage.createFromBuffer(encodeRgbaToPng(16, 16, rgba));
 }
 
+function getWorkAreaForBounds(bounds) {
+  return screen.getDisplayMatching(bounds).workArea;
+}
+
 function clampBoundsToWorkArea(bounds) {
-  const display = screen.getDisplayMatching(bounds);
-  const wa = display.workArea;
+  const wa = getWorkAreaForBounds(bounds);
   const maxX = Math.max(wa.x, wa.x + wa.width - bounds.width);
   const maxY = Math.max(wa.y, wa.y + wa.height - bounds.height);
   return {
@@ -343,13 +347,12 @@ function applyDockOpen(open, shouldSave = true) {
     if (currentMode !== 'mini') {
       const size = getWindowSize(currentMode, isDockOpen);
       const current = win.getBounds();
-      const next = clampBoundsToWorkArea({
-        x: current.x,
-        y: current.y,
-        width: size.width,
-        height: size.height,
-      });
+      const wa = getWorkAreaForBounds(current);
+      const next = computeDockBounds(current, size, wa);
       win.setBounds(next);
+      if (shouldSave && appState) {
+        appState.settings.windowPos = { x: next.x, y: next.y };
+      }
     }
     win.webContents.send('window:dock', currentMode !== 'mini' && isDockOpen);
   }
@@ -499,7 +502,7 @@ function createWindow(captureDir) {
   }
 
   win.webContents.on('will-navigate', (event, url) => {
-    if (!localServerUrl || !url.startsWith(localServerUrl)) {
+    if (!isAllowedNavigationUrl(url, localServerUrl)) {
       event.preventDefault();
     }
   });

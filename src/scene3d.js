@@ -243,6 +243,8 @@ const GUEST_AVATAR_PALETTES = [
   { hoodie: 0x5d8ba8, hoodieShade: 0x446b85, skin: 0xc98a67, hair: 0x21191e, headphone: 0xf0a868, pants: 0x2f3447 },
 ];
 
+export const MAX_VISIBLE_GUEST_AVATARS = 12;
+
 const STUDY_GUEST_STATIONS = [
   { id: 'sofa_n', groupKey: 'sofa', exitPos: SOFA_EXIT_POS, x: 1.74, y: 0.49, z: 1.12, rotY: Math.PI / 2, seated: true, focusProp: 'laptop' },
   { id: 'bed_edge', groupKey: 'bed', exitPos: BED_EXIT_POS, x: -1.15, y: 0.49, z: 1.56, rotY: -Math.PI / 2, seated: true, focusProp: 'laptop' },
@@ -305,6 +307,7 @@ export class RoomScene3D {
     this.primaryAvatarLabel = null;
     this.guestAvatars = [];
     this.guestSignature = '';
+    this.hiddenGuestCount = 0;
     this.equippedDecor = {
       rug: 'rug_classic',
       poster: 'poster_coffee',
@@ -1529,19 +1532,49 @@ export class RoomScene3D {
     rig.legRPivot.position.set(0.11, 0.06, 0);
   }
 
+  getHiddenGuestCount() {
+    return this.hiddenGuestCount;
+  }
+
+  _computeGuestOffset(idx, overflowRing) {
+    const ring = Number(overflowRing) || 0;
+    if (ring <= 0) return { offsetX: 0, offsetZ: 0 };
+    const angle = (idx * 2.39996) % (Math.PI * 2);
+    return {
+      offsetX: Math.cos(angle) * 0.42 * ring,
+      offsetZ: Math.sin(angle) * 0.42 * ring,
+    };
+  }
+
   setGuestAvatars(guests = []) {
     if (!this.guestAvatarsGroup) return;
     const list = [...(Array.isArray(guests) ? guests : [])].sort((a, b) =>
       String(a.userId || '').localeCompare(String(b.userId || ''))
     );
-    const signature = list
+
+    let visibleList = list;
+    if (list.length > MAX_VISIBLE_GUEST_AVATARS) {
+      const selfGuest = list.find((g) => Boolean(g.isSelf));
+      if (selfGuest) {
+        const others = list.filter((g) => g !== selfGuest).slice(0, MAX_VISIBLE_GUEST_AVATARS - 1);
+        visibleList = [selfGuest, ...others].sort((a, b) =>
+          String(a.userId || '').localeCompare(String(b.userId || ''))
+        );
+      } else {
+        visibleList = list.slice(0, MAX_VISIBLE_GUEST_AVATARS);
+      }
+    }
+
+    const hiddenGuestCount = Math.max(0, list.length - visibleList.length);
+    const signature = `${hiddenGuestCount}|` + visibleList
       .map((g) => `${g.userId || ''}:${g.nickname || ''}:${g.isSelf ? '1' : '0'}`)
       .join('|');
     if (signature === this.guestSignature) return;
     this.guestSignature = signature;
+    this.hiddenGuestCount = hiddenGuestCount;
 
     const existingById = new Map(this.guestAvatars.map((g) => [g.userId, g]));
-    const incomingIds = new Set(list.map((g, idx) => String(g.userId || `guest-${idx}`)));
+    const incomingIds = new Set(visibleList.map((g, idx) => String(g.userId || `guest-${idx}`)));
 
     // Dispose and remove guests who left without disturbing staying guests
     for (const g of this.guestAvatars) {
@@ -1573,25 +1606,28 @@ export class RoomScene3D {
           roomCode: this.studyRoomCode,
           nowMs: Date.now() + this.studyClockOffsetMs,
           hostId: this.studyHostId,
-          guestIds: list.map((g, idx) => String(g.userId || `guest-${idx}`)),
+          guestIds: visibleList.map((g, idx) => String(g.userId || `guest-${idx}`)),
           isFocusing: this.isFocusing,
           prevGuestStations,
         })
       : null;
 
     const nextGuests = [];
-    list.forEach((guest, idx) => {
+    visibleList.forEach((guest, idx) => {
       const uid = String(guest.userId || `guest-${idx}`);
       const homeIdx = idx % STUDY_GUEST_STATIONS.length;
-      const overflowRing = Math.floor(idx / STUDY_GUEST_STATIONS.length);
-      const offsetX = overflowRing > 0 ? ((idx % 2 === 0 ? 1 : -1) * 0.45 * overflowRing) : 0;
-      const offsetZ = overflowRing > 0 ? (0.35 * overflowRing) : 0;
+      const assigned = choreo?.guests?.[uid];
+      const ring = assigned && Number.isFinite(Number(assigned.overflowRing))
+        ? Number(assigned.overflowRing)
+        : Math.floor(idx / STUDY_GUEST_STATIONS.length);
+      const { offsetX, offsetZ } = this._computeGuestOffset(idx, ring);
 
       const existing = existingById.get(uid);
       if (existing) {
         existing.nickname = String(guest.nickname || 'Visitante');
         existing.isHost = Boolean(guest.isHost);
         existing.isSelf = Boolean(guest.isSelf);
+        existing.guestIndex = idx;
         existing.homeStationIdx = homeIdx;
         existing.offsetX = offsetX;
         existing.offsetZ = offsetZ;
@@ -1599,7 +1635,6 @@ export class RoomScene3D {
         return;
       }
 
-      const assigned = choreo?.guests?.[uid];
       const station = (assigned && STUDY_GUEST_STATIONS.find((s) => s.id === assigned.stationId))
         || STUDY_GUEST_STATIONS[homeIdx];
       const rig = this.createChibiRig(pickGuestPalette(guest.userId || guest.nickname));
@@ -1609,6 +1644,7 @@ export class RoomScene3D {
         nickname: String(guest.nickname || 'Visitante'),
         isHost: Boolean(guest.isHost),
         isSelf: Boolean(guest.isSelf),
+        guestIndex: idx,
         rig,
         homeStationIdx: homeIdx,
         stationId: station.id,
@@ -1729,8 +1765,15 @@ export class RoomScene3D {
           guestIds: this.guestAvatars.map((g) => g.userId),
           isFocusing: true,
         });
-        for (const g of this.guestAvatars) {
-          const stId = choreo.guests[g.userId]?.stationId;
+        for (let i = 0; i < this.guestAvatars.length; i++) {
+          const g = this.guestAvatars[i];
+          const assign = choreo.guests[g.userId];
+          const stId = assign?.stationId;
+          if (assign && Number.isFinite(Number(assign.overflowRing))) {
+            const { offsetX, offsetZ } = this._computeGuestOffset(g.guestIndex ?? i, assign.overflowRing);
+            g.offsetX = offsetX;
+            g.offsetZ = offsetZ;
+          }
           const homeStation = STUDY_GUEST_STATIONS.find((s) => s.id === stId)
             || STUDY_GUEST_STATIONS[g.homeStationIdx]
             || STUDY_GUEST_STATIONS[0];
@@ -2399,10 +2442,16 @@ export class RoomScene3D {
           }
         }
 
-        for (const g of this.guestAvatars) {
+        for (let i = 0; i < this.guestAvatars.length; i++) {
+          const g = this.guestAvatars[i];
           const assign = choreo.guests[g.userId];
           if (!assign) continue;
           g.gesture = assign.gesture;
+          if (Number.isFinite(Number(assign.overflowRing))) {
+            const { offsetX, offsetZ } = this._computeGuestOffset(g.guestIndex ?? i, assign.overflowRing);
+            g.offsetX = offsetX;
+            g.offsetZ = offsetZ;
+          }
           if (assign.stationId && assign.stationId !== g.targetStationId) {
             const st = STUDY_GUEST_STATIONS.find((s) => s.id === assign.stationId);
             if (st) {

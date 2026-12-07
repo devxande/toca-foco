@@ -1,13 +1,13 @@
-# Toca Foco — Relatório Técnico e de Produto (`v0.2.0`)
+# Toca Foco — Relatório Técnico e de Produto (`v0.3.0`)
 
-> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). O **Sprint 3 completo** — corrigindo todos os apontamentos Críticos (`C1`–`C5`), Altos (`A1`–`A8`), Médios, melhorias de UX/1×/Mini/Dock e refinamento completo da Landing Page & LGPD — foi concluído, validado com **20 testes automatizados passando** e implantado no Cloudflare + GitHub Releases (`v0.2.0`).
+> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). Após o Sprint 3 (`v0.2.0`), todas as correções da auditoria pós-release (**C1–C5**, **A1–A6**, itens médios, OG card `1200×630` e lacunas de testes) foram aplicadas no hardening **v0.3.0** com **23/23 testes automatizados** passando.
 
 ---
 
 ## 1. Visão geral
 
-- **Identidade & Licença:** **Toca Foco** sob licença MIT ([LICENSE](file:///e:/Projetos/Toca%20Foco/LICENSE)).
-- **Idiomas:** PT-BR e EN com 100% de paridade de chaves em [pt-BR.js](file:///e:/Projetos/Toca%20Foco/src/locales/pt-BR.js) e [en.js](file:///e:/Projetos/Toca%20Foco/src/locales/en.js).
+- **Identidade & Licença (`C5` Opção 1):** **Toca Foco** com código-fonte sob licença MIT ([LICENSE](file:///e:/Projetos/Toca%20Foco/LICENSE)), ativos visuais/3D/marca/textos reservados em [ASSET-LICENSE.md](file:///e:/Projetos/Toca%20Foco/ASSET-LICENSE.md) e Termos §7 atualizados ([terms.html](file:///e:/Projetos/Toca%20Foco/site/terms.html)); 10 faixas lo-fi seguem em CC0 1.0.
+- **Idiomas:** PT-BR e EN com 100% de paridade (`352` chaves) em [pt-BR.js](file:///e:/Projetos/Toca%20Foco/src/locales/pt-BR.js) e [en.js](file:///e:/Projetos/Toca%20Foco/src/locales/en.js).
 - **Plataforma atual:** Windows (`nsis` `Toca-Foco-Setup.exe` + `portable` `Toca-Foco-Portable.exe`), com `electron-updater` em `devxande/toca-foco` (`releaseType: "release"`) e workflows em [ci.yml](file:///e:/Projetos/Toca%20Foco/.github/workflows/ci.yml) e [release.yml](file:///e:/Projetos/Toca%20Foco/.github/workflows/release.yml).
 - **Site oficial & LGPD:** [https://toca-foco.pages.dev](https://toca-foco.pages.dev) (`/privacy.html`, `/terms.html`), com `/privacy` e `/terms` da API redirecionando (`301`) para a fonte única no site.
 
@@ -32,7 +32,22 @@
 
 ---
 
-## 3. Pendências externas restantes
-- [ ] **Validar o novo build `v0.2.0` no uso real:** conferir modos `1×`/`Mini`/Dock Notas+Chat em sala com 2 clientes, Tutorial e download direto via GitHub Releases.
+## 3. Hardening Pré-Sprint 4 (`v0.3.0`)
+
+### 3.1 Segurança Backend, Purges LGPD & Escala Durable Object (`server/`)
+- **Migração `0006_terms_and_stats.sql`:** adicionadas `users.terms_accepted_at`, `study_rooms.last_active_at` e tabela `community_stats_cache`.
+- **Contagem anti-spoofing & Cache (`C2`):** `computeCommunityStats` exclui contas suspensas e limita `totalFocusMinutes` por usuário a `16 h/dia` conforme `created_at`, com cache de 5 minutos em `community_stats_cache`.
+- **Purges Reais & Cron Trigger (`C4`):** `StudyRoomCore` expira mensagens > 30 dias e agenda `deleteAll()` após 30 dias vazia; `StudyRoomDO` expõe `/internal/kick/:userId` e `/internal/purge`; Cron diário (`0 4 * * *` em [wrangler.jsonc](file:///e:/Projetos/Toca%20Foco/server/wrangler.jsonc)) limpa `chat_reports` (> 180 dias), `password_resets`, `rate_limits` e salas ociosas > 30 dias; `DELETE /api/me` purga salas hospedadas antes da remoção do usuário.
+- **WebSocket & Moderação (`C3`, `A1`–`A5`, Médios):** 1 socket/usuário com encerramento `4000 'replaced'`, `room_full` via close `4001`, rate limit `30/15m` em `/ticket`, HTTP `426` em `/ws` sem `Upgrade`, revalidação de `token_version`/`suspended_at` a cada mensagem no DO (`4002`), login suspenso retornando `401` genérico, aceite obrigatório 13+ no registro (`terms_required`), e `/api/reports` verificando apenas `msg.kind === 'chat'`.
+
+### 3.2 Desktop App, CSP, 3D & Landing Page (`v0.3.0`)
+- **Electron & Dock ([window-utils.js](file:///e:/Projetos/Toca%20Foco/src/window-utils.js), [main.js](file:///e:/Projetos/Toca%20Foco/main.js), [index.html](file:///e:/Projetos/Toca%20Foco/index.html)):** `will-navigate` validado por `URL.origin`, dock ancorado pela borda inferior para não derivar para cima ao abrir/fechar, CSP restrita aos domínios usados + `base-uri 'none'; form-action 'none'`, flush imediato de notas em `beforeunload`/`visibilitychange`, e guarda de geração (`this.generation`) contra corrida na reconexão WS ([social.js](file:///e:/Projetos/Toca%20Foco/src/social.js)).
+- **3D em Salas Cheias ([study-sync.js](file:///e:/Projetos/Toca%20Foco/src/study-sync.js), [scene3d.js](file:///e:/Projetos/Toca%20Foco/src/scene3d.js)):** máximo de 12 convidados renderizados simultaneamente com selo `+N` e uso consistente de `overflowRing` com distribuição angular áurea.
+- **Landing Page & Release (`site/`, `.github/workflows/release.yml`):** [app.js](file:///e:/Projetos/Toca%20Foco/site/app.js) lê `totalFocusHours`/`members` reais da API com expansão por clique enquanto abaixo de `100` estudantes e `500 h` (`C1`), botão mobile usa `navigator.share` com fallback `mailto:` i18n, card real `1200×630` ([og-card.png](file:///e:/Projetos/Toca%20Foco/site/og-card.png)), [privacy.html](file:///e:/Projetos/Toca%20Foco/site/privacy.html) alinhada aos purges reais e Cloudflare Email, `workflow_dispatch` removido do release e verificação/upload de `Toca-Foco-Setup.exe.blockmap`.
+
+---
+
+## 4. Pendências externas restantes
+- [ ] **Validar o novo build `v0.3.0` no uso real:** conferir modos `1×`/`Mini`/Dock Notas+Chat em sala com 2 clientes, aceite 13+ no Social, contador expansível no site e atualização diferencial via `.blockmap`.
 - [ ] **Assinatura digital Windows (SmartScreen):** cadastrar os secrets do **Azure Trusted Signing** (incluindo `AZURE_PUBLISHER_NAME`) ou `.pfx` em `https://github.com/devxande/toca-foco/settings/secrets/actions` após definir um único publisher.
 - [ ] **E-mail transacional real & Domínio próprio:** definir `RESEND_API_KEY` ou conectar domínio próprio no Cloudflare (`Tocafoco@gmail.com`) para envio real de e-mails de reset, rota `api.<dominio>`, backup do D1 e WAF.

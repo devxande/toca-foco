@@ -251,14 +251,26 @@
               Conectando ao cantinho coletivo para buscar horas e estudantes acumulados...
             </p>
           </div>
-          <div class="community-metrics" id="community-metrics" hidden>
-            <div class="community-stat">
-              <strong id="community-hours">—</strong>
-              <span data-i18n="community.hoursLabel">horas em foco</span>
-            </div>
-            <div class="community-stat">
-              <strong id="community-students">—</strong>
-              <span data-i18n="community.studentsLabel">estudantes</span>
+          <div class="community-actions">
+            <button
+              type="button"
+              class="community-toggle-btn"
+              id="community-toggle-btn"
+              aria-expanded="false"
+              aria-controls="community-metrics"
+              hidden
+            >
+              Ver números atuais do beta
+            </button>
+            <div class="community-metrics" id="community-metrics" hidden>
+              <div class="community-stat">
+                <strong id="community-hours">—</strong>
+                <span data-i18n="community.hoursLabel">horas em foco</span>
+              </div>
+              <div class="community-stat">
+                <strong id="community-students">—</strong>
+                <span data-i18n="community.studentsLabel">estudantes</span>
+              </div>
             </div>
           </div>
         </div>

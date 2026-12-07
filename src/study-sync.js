@@ -82,7 +82,9 @@ export function computeStudyRoomChoreography({
 
   const validMetaById = new Map(GUEST_STATION_META.map((s) => [s.id, s]));
   const pendingGuests = [];
+  const stationCounts = new Map();
 
+  // prevGuestStations stabilizes local transitions and converges across clients within STUDY_SLOT_MS (12s)
   if (prevGuestStations && typeof prevGuestStations === 'object') {
     for (const uid of sortedGuests) {
       const prevId = prevGuestStations[uid];
@@ -90,9 +92,11 @@ export function computeStudyRoomChoreography({
       if (meta && !usedIds.has(meta.id) && !usedGroups.has(meta.groupKey)) {
         usedIds.add(meta.id);
         usedGroups.add(meta.groupKey);
+        const ring = stationCounts.get(meta.id) || 0;
+        stationCounts.set(meta.id, ring + 1);
         const gRng = mulberry32(hashString(`${cleanCode}:g:${gestureSlot}:${uid}`));
         const gesture = GUEST_GESTURES[Math.floor(gRng() * GUEST_GESTURES.length)] || 'relax';
-        guests[uid] = { stationId: meta.id, gesture, overflowRing: 0 };
+        guests[uid] = { stationId: meta.id, gesture, overflowRing: ring };
       } else {
         pendingGuests.push(uid);
       }
@@ -112,10 +116,12 @@ export function computeStudyRoomChoreography({
     const chosen = pool[Math.floor(rng() * pool.length)] || GUEST_STATION_META[0];
     usedIds.add(chosen.id);
     usedGroups.add(chosen.groupKey);
+    const ring = stationCounts.get(chosen.id) || 0;
+    stationCounts.set(chosen.id, ring + 1);
 
     const gRng = mulberry32(hashString(`${cleanCode}:g:${gestureSlot}:${uid}`));
     const gesture = GUEST_GESTURES[Math.floor(gRng() * GUEST_GESTURES.length)] || 'relax';
-    guests[uid] = { stationId: chosen.id, gesture, overflowRing: 0 };
+    guests[uid] = { stationId: chosen.id, gesture, overflowRing: ring };
   }
 
   return {

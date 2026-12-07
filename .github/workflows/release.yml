@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - 'v*.*.*'
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -30,9 +29,12 @@ jobs:
         run: npm test
 
       - name: Verify release tag matches package.json version
-        if: github.ref_type == 'tag'
         shell: pwsh
         run: |
+          if ('${{ github.ref_type }}' -ne 'tag') {
+            Write-Error "Release workflow must only run from a git tag."
+            exit 1
+          }
           $pkgVersion = node -p "require('./package.json').version"
           $expectedTag = "v$pkgVersion"
           if ($env:GITHUB_REF_NAME -ne $expectedTag) {
@@ -120,3 +122,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
+
+      - name: Ensure differential blockmap asset is attached to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $blockmapPath = 'dist/Toca-Foco-Setup.exe.blockmap'
+          if (-not (Test-Path $blockmapPath)) {
+            Write-Error "Expected blockmap file not found at '$blockmapPath'."
+            exit 1
+          }
+          $releaseJson = gh release view $env:GITHUB_REF_NAME --json assets
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to query GitHub release '$($env:GITHUB_REF_NAME)'."
+            exit 1
+          }
+          $assets = ($releaseJson | ConvertFrom-Json).assets
+          $hasBlockmap = @($assets | Where-Object { $_.name -eq 'Toca-Foco-Setup.exe.blockmap' }).Count -gt 0
+          if (-not $hasBlockmap) {
+            Write-Host "Uploading missing Toca-Foco-Setup.exe.blockmap to release $($env:GITHUB_REF_NAME)..."
+            gh release upload $env:GITHUB_REF_NAME $blockmapPath --clobber
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+          Write-Host "Verified Toca-Foco-Setup.exe.blockmap is attached to $($env:GITHUB_REF_NAME)."

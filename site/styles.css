@@ -1130,6 +1130,50 @@ a:hover {
   color: var(--text-secondary);
 }
 
+.community-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.community-toggle-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(11, 14, 24, 0.72);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition), background var(--transition), transform var(--transition);
+}
+
+.community-toggle-btn:hover {
+  color: var(--amber);
+  border-color: var(--border-warm);
+  background: var(--bg-card-hover);
+  transform: translateY(-1px);
+}
+
+.community-toggle-btn[aria-expanded="true"] {
+  color: var(--amber);
+  border-color: var(--border-warm);
+  background: var(--amber-soft);
+}
+
+.community-toggle-btn[hidden],
+.community-metrics[hidden] {
+  display: none;
+}
+
 .community-metrics {
   display: flex;
   flex-wrap: wrap;

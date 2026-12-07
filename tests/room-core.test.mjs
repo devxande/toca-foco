@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { StudyRoomCore } from '../server/src/room-core.js';
+import { StudyRoomCore, MESSAGE_RETENTION_MS, IDLE_ROOM_PURGE_MS } from '../server/src/room-core.js';
 
 function createDoSqlAdapter(db) {
   return {
@@ -291,4 +291,50 @@ test('StudyRoomCore enforces 1s rate limit across pomo:* commands and broadcasts
 
   await core.handleMessage(hostSock.attachment, JSON.stringify({ type: 'pomo:reset' }), t0 + 4000, hostSock);
   assert.equal(core.getPomoState(t0 + 4000).remainingSec, 600);
+});
+
+test('StudyRoomCore purges messages older than 30d and runs idle deleteAll alarm (C4)', async () => {
+  const db = new DatabaseSync(':memory:');
+  const sockets = [];
+  let alarmTs = null;
+  let deleteAllCount = 0;
+
+  const core = new StudyRoomCore({
+    sql: createDoSqlAdapter(db),
+    getSockets: () => sockets,
+    setAlarm: async (ts) => { alarmTs = ts; },
+    deleteAlarm: async () => { alarmTs = null; },
+    deleteAll: async () => { deleteAllCount += 1; },
+  });
+
+  const baseNow = 10_000_000_000;
+  core.insertMessage({
+    userId: 'u1',
+    nickname: 'Old',
+    text: 'mensagem antiga',
+    kind: 'chat',
+    createdAt: baseNow - MESSAGE_RETENTION_MS - 5000,
+  });
+  core.insertMessage({
+    userId: 'u1',
+    nickname: 'Fresh',
+    text: 'mensagem recente',
+    kind: 'chat',
+    createdAt: baseNow - 1000,
+  });
+
+  // getMessages purges messages older than 30 days
+  const visible = core.getMessages(baseNow);
+  assert.deepEqual(visible.map((m) => m.text), ['mensagem recente']);
+
+  // Empty room schedules 30-day idle purge alarm and fires deleteAll on expiry
+  const scheduled = await core.scheduleIdlePurgeIfEmpty(baseNow);
+  assert.equal(scheduled, true);
+  assert.equal(alarmTs, baseNow + IDLE_ROOM_PURGE_MS);
+
+  await core.onAlarm(baseNow + 10_000);
+  assert.equal(deleteAllCount, 0);
+
+  await core.onAlarm(baseNow + IDLE_ROOM_PURGE_MS);
+  assert.equal(deleteAllCount, 1);
 });

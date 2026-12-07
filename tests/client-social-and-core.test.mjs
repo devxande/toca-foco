@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import {
   buildWsUrl,
@@ -22,6 +25,7 @@ import { computeStudyRoomChoreography, GUEST_STATION_META } from '../src/study-s
 const require = createRequire(import.meta.url);
 const storage = require('../src/storage.js');
 const { createUpdaterController } = require('../src/updater.js');
+const { isAllowedNavigationUrl, computeDockBounds } = require('../src/window-utils.js');
 
 test('locales PT-BR and EN have identical keys', () => {
   const ptKeys = Object.keys(PT_BR).sort();
@@ -273,4 +277,108 @@ test('Sprint 3 client checks: veteran save migration, dock/notes, mid-slot stati
   assert.equal(nsisCtrl.quitAndInstall(), true);
   assert.equal(beforeInstallCalled, true);
   assert.equal(quitInstalled, true);
+});
+
+test('v0.3.0 client hardening: window-utils origin & dock anchor, reconnect generation race (C3), 4xxx close (A1), and site stats contract (C1)', async () => {
+  // 1. isAllowedNavigationUrl rejects port-prefix spoofing (:50001 vs :5000)
+  assert.equal(isAllowedNavigationUrl('http://127.0.0.1:5000/index.html', 'http://127.0.0.1:5000'), true);
+  assert.equal(isAllowedNavigationUrl('http://127.0.0.1:50001/index.html', 'http://127.0.0.1:5000'), false);
+  assert.equal(isAllowedNavigationUrl('https://evil.example/index.html', 'http://127.0.0.1:5000'), false);
+  assert.equal(isAllowedNavigationUrl('not-a-url', 'http://127.0.0.1:5000'), false);
+
+  // 2. computeDockBounds anchors bottom edge across open & close cycles (no upward drift)
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+  const closedBounds = { x: 1252, y: 652, width: 640, height: 360 }; // bottom = 1012
+  const opened = computeDockBounds(closedBounds, { width: 640, height: 500 }, workArea);
+  assert.equal(opened.y + opened.height, 1012);
+  const reclosed = computeDockBounds(opened, { width: 640, height: 360 }, workArea);
+  assert.deepEqual(reclosed, closedBounds);
+
+  // 3. Reconnect race with room switch during delayed fetchTicket (C3) + 4xxx fatal close (A1)
+  const openedUrls = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1;
+      this.listeners = new Map();
+      openedUrls.push(url);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    send() {}
+    close() { this.readyState = 3; }
+    emit(type, payload) {
+      for (const fn of this.listeners.get(type) || []) fn(payload);
+    }
+  }
+
+  let resolveDelayedTicket;
+  const statuses = [];
+  const errors = [];
+  const raceClient = new StudyRoomClient({
+    WebSocketImpl: FakeWebSocket,
+    fetchTicket: () => new Promise((resolve) => { resolveDelayedTicket = resolve; }),
+    onStatusChange: (s) => statuses.push(s),
+    onError: (e) => errors.push(e),
+  });
+
+  raceClient.connect({ apiUrl: 'https://api.test', roomCode: 'SALA-OLD1', ticket: 't-old' });
+  const sock1 = raceClient.ws;
+  sock1.emit('open');
+  // Simulate unexpected drop -> enters _scheduleReconnect (wait 1000ms)
+  sock1.emit('close', { code: 1006 });
+  assert.equal(statuses.at(-1).state, 'reconnecting');
+
+  await new Promise((r) => setTimeout(r, 1100));
+  // Delayed fetchTicket is now in flight; user switches to SALA-NEW2 right now!
+  raceClient.connect({ apiUrl: 'https://api.test', roomCode: 'SALA-NEW2', ticket: 't-new' });
+  const sock2 = raceClient.ws;
+  sock2.emit('open');
+  // Stale ticket resolves late -> MUST NOT replace sock2 or open stale socket
+  resolveDelayedTicket('t-old-retry');
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(raceClient.ws, sock2);
+  assert.equal(raceClient.roomCode, 'SALA-NEW2');
+  assert.equal(openedUrls.length, 2);
+
+  // Room full (4001) emits error + closed and does NOT schedule reconnect
+  sock2.emit('message', { data: JSON.stringify({ type: 'error', code: 'room_full' }) });
+  sock2.emit('close', { code: 4001, reason: 'room_full' });
+  assert.equal(errors[0].code, 'room_full');
+  assert.equal(statuses.at(-1).state, 'closed');
+  assert.equal(statuses.at(-1).code, 4001);
+  assert.equal(raceClient.roomCode, '');
+  raceClient.disconnect({ intentional: true });
+
+  // 4. Real /api/stats/community payload parsed accurately by site/app.js contract (C1)
+  const siteCode = fs.readFileSync(path.resolve('site/app.js'), 'utf8');
+  const ctx = {
+    window: { addEventListener() {}, location: { href: 'https://toca-foco.pages.dev/' }, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+    document: { addEventListener() {}, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null, documentElement: { lang: 'pt-BR' } },
+    navigator: {},
+    localStorage: { getItem: () => null, setItem() {} },
+    globalThis: {},
+    fetch: async () => new Response('{}', { status: 404 }),
+    URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(siteCode, ctx);
+  const parsed = ctx.__tocaSite.parseCommunityStatsPayload({
+    ok: true,
+    totalFocusMinutes: 1446,
+    totalFocusHours: 24,
+    members: 3,
+  });
+  assert.equal(parsed.hours, 24);
+  assert.equal(parsed.students, 3);
+  assert.equal(ctx.__tocaSite.shouldAutoShowCommunity(parsed), false);
+  assert.equal(ctx.__tocaSite.shouldAutoShowCommunity({ hours: 500, students: 10 }), true);
+  assert.equal(ctx.__tocaSite.shouldAutoShowCommunity({ hours: 5, students: 100 }), true);
 });

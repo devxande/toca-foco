@@ -84,10 +84,10 @@
       <p>Para viabilizar os recursos online opcionais, utilizamos os seguintes operadores/provedores técnicos:</p>
       <ul>
         <li>
-          <strong>Cloudflare (Workers, D1, Durable Objects e Pages):</strong> hospedagem do site, API social, banco de dados e sincronização em tempo real das salas 3D, mantendo logs técnicos com endereço IP por até <strong>7 dias</strong> para segurança, prevenção a abuso e estabilidade.
+          <strong>Cloudflare (Workers, D1, Durable Objects e Pages):</strong> hospedagem do site, API social, banco de dados e sincronização em tempo real das salas 3D, mantendo logs técnicos com endereço IP por até <strong>7 dias</strong> para segurança, prevenção a abuso e estabilidade. Em especial, os <strong>Cloudflare Durable Objects</strong> armazenam o JSON de estado compartilhado da sala (apelido do host, código de amigo, estado ativo do Pomodoro e o buffer rotativo de até 80 mensagens do chat).
         </li>
         <li>
-          <strong>Resend:</strong> envio transacional de e-mails de recuperação de senha. Os servidores da Resend estão localizados nos <strong>Estados Unidos</strong>, configurando transferência internacional de dados pessoais conforme o <strong>art. 33 da LGPD</strong>, restrita ao endereço de e-mail e ao conteúdo estritamente necessário da mensagem de redefinição.
+          <strong>Cloudflare Email (com Resend como provedor de fallback/SMTP):</strong> envio transacional de e-mails de recuperação de senha. Quando o envio ocorre via <strong>Resend</strong> (fallback/SMTP), o processamento utiliza servidores localizados nos <strong>Estados Unidos</strong>, configurando transferência internacional de dados pessoais conforme o <strong>art. 33 da LGPD</strong>, restrita ao endereço de e-mail e ao conteúdo estritamente necessário da mensagem de redefinição.
         </li>
         <li>
           <strong>Open-Meteo:</strong> consulta opcional de clima por cidade quando você ativa a sincronização climática do quarto com sua cidade, enviando apenas a localização/cidade informada para obter a previsão meteorológica.
@@ -104,9 +104,9 @@
 
       <h2>7. Prazos Explícitos de Retenção</h2>
       <ul>
-        <li><strong>Chat da sala:</strong> mantém apenas as <strong>últimas 80 mensagens rotativas por sala</strong>; mensagens anteriores são sobrescritas automaticamente pela fila rotativa.</li>
-        <li><strong>Códigos de reset de senha:</strong> expiram em <strong>15 minutos</strong> (armazenados via hash <code>SHA-256</code>).</li>
-        <li><strong>Denúncias de moderação (<code>chat_reports</code>):</strong> retidas por até <strong>180 dias</strong> para auditoria de segurança e prevenção a reincidências.</li>
+        <li><strong>Chat da sala (<code>room_messages</code>) e salas inativas:</strong> mantém apenas o limite máximo de <strong>80 mensagens rotativas por sala</strong> ou exclusão automática após <strong>30 dias</strong> (o que ocorrer primeiro); além disso, salas de estudo inativas (sem membros conectados / ociosas por mais de <strong>30 dias</strong>) têm o estado do respectivo Durable Object completamente purgado (<code>deleteAll()</code>).</li>
+        <li><strong>Códigos de reset de senha (<code>password_resets</code>) e controle de taxa (<code>rate_limits</code>):</strong> códigos de redefinição expiram em <strong>15 minutos</strong> (armazenados via hash <code>SHA-256</code>). Registros de <code>password_resets</code> expirados (&gt; 15 min) ou já utilizados (&gt; 7 dias), bem como registros de <code>rate_limits</code>, são removidos diariamente por rotina automática de manutenção.</li>
+        <li><strong>Denúncias de moderação (<code>chat_reports</code>):</strong> purgadas automaticamente em rotina diária após <strong>180 dias</strong> para auditoria de segurança e prevenção a reincidências.</li>
         <li><strong>Logs técnicos de infraestrutura (Cloudflare):</strong> retidos por até <strong>7 dias</strong>, incluindo registros de IP de requisição.</li>
       </ul>
 
@@ -127,9 +127,9 @@
         Você pode excluir sua Conta Social de forma imediata e autônoma diretamente dentro do aplicativo Toca Foco (endpoint autenticado <code>DELETE /api/me</code>). Ao confirmar a exclusão:
       </p>
       <ul>
-        <li>Sua <strong>conta, amizades, solicitações de amizade, sala hospedada e chaves de rate limit associadas</strong> são apagadas <strong>imediatamente</strong>;</li>
-        <li>Mensagens antigas já postadas em salas de chat expiram naturalmente na <strong>fila rotativa de 80 mensagens por sala</strong>;</li>
-        <li>Logs técnicos de infraestrutura na Cloudflare expiram automaticamente em até <strong>7 dias</strong>, e eventuais registros de moderação em <code>chat_reports</code> respeitam o prazo máximo de <strong>180 dias</strong>.</li>
+        <li>Sua <strong>conta, amizades, solicitações de amizade, salas de estudo hospedadas (incluindo purga do Durable Object) e chaves de rate limit associadas</strong> são removidas <strong>imediatamente</strong>;</li>
+        <li>Mensagens antigas já postadas em salas de chat de terceiros expiram na <strong>fila rotativa de 80 mensagens por sala ou pela purga automática de 30 dias</strong> (<code>room_messages</code>), e salas inativas por mais de 30 dias têm o Durable Object purgado via <code>deleteAll()</code>;</li>
+        <li>Logs técnicos de infraestrutura na Cloudflare expiram automaticamente em até <strong>7 dias</strong>, registros de <code>password_resets</code>/<code>rate_limits</code> passam por limpeza diária e eventuais registros de moderação em <code>chat_reports</code> são purgados automaticamente após <strong>180 dias</strong>.</li>
       </ul>
 
       <h2>11. Seus Direitos como Titular (Art. 18 da LGPD)</h2>

@@ -39,8 +39,13 @@
       "download.installerFallback": "Baixar Instalador (.exe)",
       "download.portableFallback": "Versão Portátil (.exe)",
       "download.mobileRemind": "Me lembre no PC",
+      "download.mobileShared": "Link enviado! Abra no seu PC quando estiver pronto.",
       "download.mobileCopied": "Link copiado (toca-foco.pages.dev) — abra no seu PC!",
       "download.mobileMail": "Abrindo seu app de e-mail para lembrar no PC...",
+      "mobileShare.title": "Toca Foco — Baixar no PC",
+      "mobileShare.text": "Meu cantinho lo-fi 3D de estudos para Windows. Baixar no PC:",
+      "mobileShare.mailSubject": "Toca Foco — Baixar no PC",
+      "mobileShare.mailBody": "Abrir no Windows para baixar o Toca Foco: {url}",
       "download.betaNote": "Download direto do beta para Windows • Veja histórico e notas de atualização:",
       "download.allReleases": "Releases e atualizações →",
       "download.ready": "Versão {version} pronta para download direto (Windows 10/11).",
@@ -77,6 +82,8 @@
       "community.fallback": "Cantinho em beta aberto para Windows — acenda a luminária e comece sua sessão hoje.",
       "community.hoursLabel": "horas em foco",
       "community.studentsLabel": "estudantes",
+      "community.showBeta": "Ver números atuais do beta",
+      "community.hideBeta": "Ocultar números do beta",
       "features.eyebrow": "FEITO PARA ROTINAS CALMAS",
       "features.heading": "Tudo o que você precisa para entrar em fluxo sem distrações",
       "features.subheading":
@@ -145,8 +152,13 @@
       "download.installerFallback": "Download Installer (.exe)",
       "download.portableFallback": "Portable Build (.exe)",
       "download.mobileRemind": "Remind me on PC",
+      "download.mobileShared": "Link shared! Open it on your PC when you're ready.",
       "download.mobileCopied": "Link copied (toca-foco.pages.dev) — open it on your PC!",
       "download.mobileMail": "Opening your email app as a PC reminder...",
+      "mobileShare.title": "Toca Foco — Download on PC",
+      "mobileShare.text": "My cozy 3D lo-fi study room for Windows. Download on PC:",
+      "mobileShare.mailSubject": "Toca Foco — Download on PC",
+      "mobileShare.mailBody": "Open on Windows to download Toca Foco: {url}",
       "download.betaNote": "Direct Windows beta download • Check release history and updates:",
       "download.allReleases": "Releases & updates →",
       "download.ready": "Version {version} ready for direct download (Windows 10/11).",
@@ -183,6 +195,8 @@
       "community.fallback": "Open Windows beta — switch on your desk lamp and start a cozy focus session today.",
       "community.hoursLabel": "hours focused",
       "community.studentsLabel": "students",
+      "community.showBeta": "Show current beta stats",
+      "community.hideBeta": "Hide beta stats",
       "features.eyebrow": "BUILT FOR CALM ROUTINES",
       "features.heading": "Everything you need to slip into flow without distractions",
       "features.subheading":
@@ -242,6 +256,7 @@
   let currentLang = "pt";
   let releaseState = { status: "fallback", version: "Beta", sha256: "", shaFile: "", releaseUrl: RELEASES_LIST_URL };
   let communityState = { status: "loading", hours: 0, students: 0 };
+  let communityExpanded = false;
 
   function t(key, vars) {
     const dict = TRANSLATIONS[currentLang] || TRANSLATIONS.pt;
@@ -996,6 +1011,24 @@
 
   if (mobileRemindBtn) {
     mobileRemindBtn.addEventListener("click", async () => {
+      if (typeof navigator.share === "function") {
+        try {
+          await navigator.share({
+            title: t("mobileShare.title"),
+            text: t("mobileShare.text"),
+            url: SITE_URL
+          });
+          if (mobileRemindFeedback) {
+            mobileRemindFeedback.textContent = t("download.mobileShared");
+          }
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            return;
+          }
+        }
+      }
+
       let copied = false;
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         try {
@@ -1006,18 +1039,12 @@
         }
       }
 
-      if (copied) {
-        if (mobileRemindFeedback) {
-          mobileRemindFeedback.textContent = t("download.mobileCopied");
-        }
-        return;
+      if (mobileRemindFeedback) {
+        mobileRemindFeedback.textContent = copied ? t("download.mobileCopied") : t("download.mobileMail");
       }
 
-      if (mobileRemindFeedback) {
-        mobileRemindFeedback.textContent = t("download.mobileMail");
-      }
-      const subject = encodeURIComponent("Toca Foco — Baixar no PC");
-      const body = encodeURIComponent(`Abrir no Windows para baixar o Toca Foco: ${SITE_URL}`);
+      const subject = encodeURIComponent(t("mobileShare.mailSubject"));
+      const body = encodeURIComponent(t("mobileShare.mailBody", { url: SITE_URL }));
       window.location.href = `mailto:?subject=${subject}&body=${body}`;
     });
   }
@@ -1133,7 +1160,74 @@
   /* ------------------------------------------------------------------------
      7. Community Proof Strip Fetch
      ------------------------------------------------------------------------ */
+  const MIN_AUTO_MEMBERS = 100;
+  const MIN_AUTO_HOURS = 500;
+
+  function parseCommunityStatsPayload(data) {
+    if (!data || typeof data !== "object") {
+      return null;
+    }
+
+    const rawHours =
+      data?.totalFocusHours ??
+      (typeof data?.totalFocusMinutes === "number" ? Math.floor(data.totalFocusMinutes / 60) : undefined) ??
+      data?.totalHours ??
+      data?.total_hours ??
+      data?.hours ??
+      data?.focusHours ??
+      (typeof data?.totalMinutes === "number" ? Math.floor(data.totalMinutes / 60) : undefined) ??
+      (typeof data?.total_minutes === "number" ? Math.floor(data.total_minutes / 60) : undefined);
+
+    const rawStudents =
+      data?.members ??
+      data?.totalStudents ??
+      data?.total_students ??
+      data?.students ??
+      data?.totalUsers ??
+      data?.total_users ??
+      data?.users ??
+      data?.accounts;
+
+    if (rawHours === null || rawHours === undefined || rawStudents === null || rawStudents === undefined) {
+      return null;
+    }
+
+    const hoursNum = Number(rawHours);
+    const studentsNum = Number(rawStudents);
+
+    if (
+      !Number.isFinite(hoursNum) ||
+      !Number.isFinite(studentsNum) ||
+      hoursNum < 0 ||
+      studentsNum < 0 ||
+      (hoursNum <= 0 && studentsNum <= 0)
+    ) {
+      return null;
+    }
+
+    return { hours: hoursNum, students: studentsNum };
+  }
+
+  function shouldAutoShowCommunity(stats) {
+    if (!stats || typeof stats !== "object") {
+      return false;
+    }
+    return Number(stats.students) >= MIN_AUTO_MEMBERS || Number(stats.hours) >= MIN_AUTO_HOURS;
+  }
+
+  const api = {
+    parseCommunityStatsPayload,
+    shouldAutoShowCommunity,
+    MIN_AUTO_MEMBERS,
+    MIN_AUTO_HOURS
+  };
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  globalThis.__tocaSite = api;
+
   const communitySubEl = document.getElementById("community-sub");
+  const communityToggleBtn = document.getElementById("community-toggle-btn");
   const communityMetricsEl = document.getElementById("community-metrics");
   const communityHoursEl = document.getElementById("community-hours");
   const communityStudentsEl = document.getElementById("community-students");
@@ -1148,15 +1242,45 @@
       if (communityStudentsEl) {
         communityStudentsEl.textContent = Math.round(communityState.students).toLocaleString(locale);
       }
-      communityMetricsEl.hidden = false;
+
+      const autoShow = shouldAutoShowCommunity(communityState);
+      if (autoShow) {
+        communityMetricsEl.hidden = false;
+        if (communityToggleBtn) {
+          communityToggleBtn.hidden = true;
+          communityToggleBtn.setAttribute("aria-expanded", "true");
+        }
+      } else {
+        communityMetricsEl.hidden = !communityExpanded;
+        if (communityToggleBtn) {
+          communityToggleBtn.hidden = false;
+          communityToggleBtn.setAttribute("aria-expanded", String(communityExpanded));
+          communityToggleBtn.textContent = t(communityExpanded ? "community.hideBeta" : "community.showBeta");
+        }
+      }
       communitySubEl.textContent = t("community.live");
     } else if (communityState.status === "fallback") {
       communityMetricsEl.hidden = true;
+      if (communityToggleBtn) {
+        communityToggleBtn.hidden = true;
+        communityToggleBtn.setAttribute("aria-expanded", "false");
+      }
       communitySubEl.textContent = t("community.fallback");
     } else {
       communityMetricsEl.hidden = true;
+      if (communityToggleBtn) {
+        communityToggleBtn.hidden = true;
+        communityToggleBtn.setAttribute("aria-expanded", "false");
+      }
       communitySubEl.textContent = t("community.loading");
     }
+  }
+
+  if (communityToggleBtn) {
+    communityToggleBtn.addEventListener("click", () => {
+      communityExpanded = !communityExpanded;
+      renderCommunityStats();
+    });
   }
 
   async function fetchCommunityStats() {
@@ -1170,33 +1294,16 @@
         throw new Error(`HTTP ${response.status}`);
       }
       const data = await response.json();
-      const rawHours =
-        data?.totalHours ??
-        data?.total_hours ??
-        data?.hours ??
-        data?.focusHours ??
-        (typeof data?.totalMinutes === "number" ? data.totalMinutes / 60 : undefined) ??
-        (typeof data?.total_minutes === "number" ? data.total_minutes / 60 : undefined);
-      const rawStudents =
-        data?.totalStudents ??
-        data?.total_students ??
-        data?.students ??
-        data?.totalUsers ??
-        data?.total_users ??
-        data?.users ??
-        data?.accounts;
+      const parsed = parseCommunityStatsPayload(data);
 
-      const hoursNum = Number(rawHours);
-      const studentsNum = Number(rawStudents);
-
-      if (!Number.isFinite(hoursNum) || !Number.isFinite(studentsNum) || (hoursNum <= 0 && studentsNum <= 0)) {
+      if (!parsed) {
         throw new Error("Unavailable community metrics");
       }
 
       communityState = {
         status: "ready",
-        hours: hoursNum,
-        students: studentsNum
+        hours: parsed.hours,
+        students: parsed.students
       };
       renderCommunityStats();
     } catch (_) {
