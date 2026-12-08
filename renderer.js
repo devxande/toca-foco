@@ -45,6 +45,7 @@ const platform = window.platform || {
     applyDockOpenUI(open);
     return Boolean(open);
   },
+  resizeDock: () => {},
   getBounds: async () => ({ x: 0, y: 0, width: 640, height: 360 }),
   dragMove: () => {},
   togglePin: async () => true,
@@ -135,6 +136,7 @@ const btnPin = document.getElementById('btn-pin');
 const btnHide = document.getElementById('btn-hide');
 const btnClose = document.getElementById('btn-close');
 const btnMiniExpand = document.getElementById('mini-expand');
+const btnMiniDockToggle = document.getElementById('mini-dock-toggle');
 
 // Drawers
 const drawerBackdrop = document.getElementById('drawer-backdrop');
@@ -236,6 +238,7 @@ const dockChatLogEl = document.getElementById('dock-chat-log');
 const inputDockChat = document.getElementById('input-dock-chat');
 const btnDockChatSend = document.getElementById('btn-dock-chat-send');
 const btnDockOpenSocial = document.getElementById('btn-dock-open-social');
+const dockResizeHandle = document.getElementById('dock-resize-handle');
 const moodPickerEl = document.getElementById('mood-picker');
 const btnMoodToggle = document.getElementById('btn-mood-toggle');
 const moodToggleEmoji = document.getElementById('mood-toggle-emoji');
@@ -1932,16 +1935,17 @@ function renderChatMessagesInto(containerEl) {
 }
 
 function applyDockOpenUI(open) {
-  isDockOpen = Boolean(open) && currentMode !== 'mini';
+  isDockOpen = Boolean(open);
   document.body.classList.toggle('dock-open', isDockOpen);
   if (bottomDock) bottomDock.classList.toggle('hidden', !isDockOpen);
   if (btnToggleDock) btnToggleDock.classList.toggle('active', isDockOpen);
+  if (btnMiniDockToggle) btnMiniDockToggle.classList.toggle('active', isDockOpen);
   renderDockUI();
 }
 
 function renderDockUI() {
   const inRoom = Boolean(roomClient.roomCode);
-  const canSplit = inRoom && currentMode !== '1x';
+  const canSplit = inRoom && currentMode !== '1x' && currentMode !== 'mini';
   if (!canSplit && activeDockTab === 'split') {
     activeDockTab = 'notes';
   }
@@ -1964,6 +1968,9 @@ function renderDockUI() {
   }
   if (dockUnreadDot) {
     dockUnreadDot.classList.toggle('hidden', dockUnreadCount === 0);
+  }
+  if (btnMiniDockToggle) {
+    btnMiniDockToggle.classList.toggle('has-unread', dockUnreadCount > 0);
   }
   if (dockChatCountEl) {
     dockChatCountEl.textContent = String(dockUnreadCount);
@@ -2901,6 +2908,49 @@ if (btnToggleDock) {
   btnToggleDock.addEventListener('click', () => {
     platform.setDockOpen(!isDockOpen);
   });
+}
+
+if (btnMiniDockToggle) {
+  btnMiniDockToggle.addEventListener('click', () => {
+    platform.setDockOpen(!isDockOpen);
+  });
+}
+
+if (dockResizeHandle && bottomDock) {
+  let resizingDock = false;
+  let resizeStartY = 0;
+  let resizeStartH = 0;
+  let lastDesiredDockH = 0;
+
+  dockResizeHandle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !isDockOpen) return;
+    resizingDock = true;
+    resizeStartY = e.screenY;
+    resizeStartH = Math.round(bottomDock.getBoundingClientRect().height);
+    lastDesiredDockH = resizeStartH;
+    dockResizeHandle.classList.add('resizing');
+    dockResizeHandle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+
+  dockResizeHandle.addEventListener('pointermove', (e) => {
+    if (!resizingDock) return;
+    lastDesiredDockH = Math.round(resizeStartH + (e.screenY - resizeStartY));
+    platform.resizeDock(lastDesiredDockH, false);
+  });
+
+  const endDockResize = (e) => {
+    if (!resizingDock) return;
+    resizingDock = false;
+    dockResizeHandle.classList.remove('resizing');
+    if (dockResizeHandle.hasPointerCapture(e.pointerId)) {
+      dockResizeHandle.releasePointerCapture(e.pointerId);
+    }
+    platform.resizeDock(lastDesiredDockH, true);
+  };
+
+  dockResizeHandle.addEventListener('pointerup', endDockResize);
+  dockResizeHandle.addEventListener('pointercancel', endDockResize);
 }
 
 if (btnDockCollapse) {

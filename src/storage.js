@@ -87,6 +87,12 @@ function createDefaultState() {
       onboardingDone: false,
       dockOpen: false,
       dockTab: 'notes',
+      dockHeights: {
+        '1x': 155,
+        '2x': 210,
+        '3x': 240,
+        mini: 180,
+      },
       blockedUsers: [],
       windowPos: null,
       weather: {
@@ -240,6 +246,14 @@ function deepMergeDefaults(saved) {
   merged.settings.dockTab = ['notes', 'chat', 'split'].includes(saved.settings?.dockTab)
     ? saved.settings.dockTab
     : 'notes';
+  const defaultDockHeights = { '1x': 155, '2x': 210, '3x': 240, mini: 180 };
+  const rawDockHeights = isPlainObject(saved.settings?.dockHeights) ? saved.settings.dockHeights : {};
+  merged.settings.dockHeights = {
+    '1x': Math.max(110, Math.min(560, Math.round(Number(rawDockHeights['1x'] ?? defaultDockHeights['1x']) || defaultDockHeights['1x']))),
+    '2x': Math.max(110, Math.min(560, Math.round(Number(rawDockHeights['2x'] ?? defaultDockHeights['2x']) || defaultDockHeights['2x']))),
+    '3x': Math.max(110, Math.min(560, Math.round(Number(rawDockHeights['3x'] ?? defaultDockHeights['3x']) || defaultDockHeights['3x']))),
+    mini: Math.max(110, Math.min(560, Math.round(Number(rawDockHeights.mini ?? defaultDockHeights.mini) || defaultDockHeights.mini))),
+  };
   merged.settings.audio.musicSource = merged.settings.audio.musicSource === 'embed' ? 'embed' : 'local';
   merged.settings.audio.embedUrl = typeof merged.settings.audio.embedUrl === 'string'
     ? merged.settings.audio.embedUrl.slice(0, 300)

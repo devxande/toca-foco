@@ -20,12 +20,11 @@ O **Toca Foco** já vem configurado com `electron-builder` + `electron-updater` 
      "artifactName": "Toca-Foco-Setup.${ext}"
    }
    ```
-2. Antes de publicar uma nova versão, incremente `"version"` no `package.json` (ex.: `"0.2.0"`), faça commit das alterações e publique a tag no GitHub para disparar o workflow `.github/workflows/release.yml` (o workflow valida que a tag `v<versão>` coincide exatamente com `"version"` no `package.json`):
+2. Antes de publicar uma nova versão, incremente `"version"` no `package.json` (ex.: `"0.3.2"`), faça commit das alterações e publique a tag no GitHub para disparar o workflow `.github/workflows/release.yml` (desde a `v0.3.0`, o workflow dispara exclusivamente por tag `v*.*.*` e valida que a tag coincide exatamente com `"version"` no `package.json`):
    ```powershell
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.2
+   git push origin v0.3.2
    ```
-   *(Também é possível disparar manualmente pela aba **Actions → Release (Windows) → Run workflow** via `workflow_dispatch`.)*
 3. **Publicação local manual (opcional):** caso precise publicar direto da sua máquina Windows:
    ```powershell
    $env:GH_TOKEN = "ghp_seu_token_com_repo"
@@ -62,6 +61,14 @@ Para publicar builds assinados via GitHub Actions, configure os segredos em **Se
 
 > **AVISO CRÍTICO — Nunca troque o Publisher / Certificado após a primeira release assinada:**
 > Quando `verifyUpdateCodeSignature` está ativo (`true`), o `electron-updater` exige que o campo `publisherName` / Subject do certificado Authenticode da nova versão corresponda exatamente ao certificado usado na versão já instalada no computador do usuário. **Se você trocar de publicador** (por exemplo, migrar de um `.pfx` de um titular para Azure Trusted Signing com outro `AZURE_PUBLISHER_NAME`, ou alterar a razão social/Subject do certificado após a primeira release assinada), todas as instalações existentes irão **rejeitar as atualizações automáticas** com falha de verificação de assinatura, exigindo reinstalação manual via `Toca-Foco-Setup.exe`. Defina o publicador definitivo antes da primeira release assinada.
+
+### Passo a passo rápido — Ativando o Azure Trusted Signing (SmartScreen)
+
+1. No portal Azure, crie uma conta **Trusted Signing** (Artifact Signing) na mesma região do endpoint escolhido (ex.: `https://eus.codesigning.azure.net`).
+2. Conclua a **Identity Validation** (pessoa física ou jurídica / empresa) exigida pela Microsoft.
+3. Dentro da conta Trusted Signing, crie um **Certificate Profile** do tipo **Public Trust** e anote o `publisherName` exato exibido no perfil (ex.: `CN=..., O=..., C=BR`).
+4. No **Microsoft Entra ID**, crie um **App Registration** + **Client Secret** e atribua a esse aplicativo o papel **Trusted Signing Certificate Profile Signer** no recurso Trusted Signing.
+5. Cadastre os **7 segredos** (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_ENDPOINT`, `AZURE_ACCOUNT_NAME`, `AZURE_CERT_PROFILE`, `AZURE_PUBLISHER_NAME`) em **Settings → Secrets and variables → Actions** do repositório e publique uma nova tag `vX.Y.Z`. O [release.yml](../.github/workflows/release.yml) detecta os 7 segredos automaticamente e habilita `verifyUpdateCodeSignature=true`.
 
 ### Uso local (PowerShell)
 

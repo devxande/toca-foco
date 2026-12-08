@@ -357,6 +357,7 @@ export const PT_BR = {
   dockCopiedToast: 'Notas copiadas!',
   dockSavedLabel: 'Salvo',
   dockCollapseTitle: 'Recolher bloco',
+  dockResizeTitle: 'Arraste para baixo/cima para ajustar a altura',
   dockNotesPlaceholder: 'Anotações rápidas, tópicos de estudo, metas de hoje...',
   dockChatEmptyMsg: 'Entre ou crie uma Sala de Estudo em 👥 Social para conversar aqui ao vivo.',
   dockOpenSocialBtn: 'Abrir Social',

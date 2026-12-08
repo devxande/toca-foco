@@ -33,6 +33,7 @@ const { createUpdaterController } = require('./src/updater');
 const {
   isAllowedNavigationUrl,
   computeDockBounds,
+  computeDockResizeBounds,
   buildContentSecurityPolicy,
 } = require('./src/window-utils');
 
@@ -47,8 +48,10 @@ const DOCK_HEIGHTS = {
   '1x': 155,
   '2x': 210,
   '3x': 240,
-  'mini': 0,
+  'mini': 180,
 };
+const MIN_DOCK_HEIGHT = 110;
+const MAX_DOCK_HEIGHT = 560;
 
 let win = null;
 let tray = null;
@@ -61,6 +64,7 @@ let isInstallingUpdate = false;
 let savePath = '';
 let appState = null;
 let dragSaveTimer = null;
+let dockResizeSaveTimer = null;
 let localServer = null;
 let localServerUrl = '';
 let spotifyLoginWin = null;
@@ -322,9 +326,16 @@ function applyAutoStartSetting(enabled) {
   }
 }
 
+function getDockHeightForMode(mode = currentMode) {
+  const fallback = DOCK_HEIGHTS[mode] || DOCK_HEIGHTS['2x'] || 180;
+  const raw = appState?.settings?.dockHeights?.[mode];
+  if (!Number.isFinite(Number(raw))) return fallback;
+  return Math.max(MIN_DOCK_HEIGHT, Math.min(MAX_DOCK_HEIGHT, Math.round(Number(raw))));
+}
+
 function getWindowSize(mode = currentMode, dockOpen = isDockOpen) {
   const base = MODES[mode] || MODES['2x'];
-  const dockH = (dockOpen && mode !== 'mini') ? (DOCK_HEIGHTS[mode] || 0) : 0;
+  const dockH = dockOpen ? getDockHeightForMode(mode) : 0;
   return { width: base.width, height: base.height + dockH };
 }
 
@@ -342,7 +353,7 @@ function applyMode(mode, shouldSave = true) {
   });
   win.setBounds(next);
   win.webContents.send('window:mode', currentMode);
-  win.webContents.send('window:dock', mode !== 'mini' && isDockOpen);
+  win.webContents.send('window:dock', isDockOpen);
   if (shouldSave && appState) {
     appState.settings.mode = currentMode;
     appState.settings.windowPos = { x: next.x, y: next.y };
@@ -356,7 +367,7 @@ function applyDockOpen(open, shouldSave = true) {
   const nextOpen = Boolean(open);
   const wasOpen = isDockOpen;
   let next = null;
-  if (win && !win.isDestroyed() && currentMode !== 'mini') {
+  if (win && !win.isDestroyed()) {
     const current = win.getBounds();
     const wa = getWorkAreaForBounds(current);
     if (nextOpen && !wasOpen) {
@@ -377,7 +388,7 @@ function applyDockOpen(open, shouldSave = true) {
         appState.settings.windowPos = { x: next.x, y: next.y };
       }
     }
-    win.webContents.send('window:dock', currentMode !== 'mini' && isDockOpen);
+    win.webContents.send('window:dock', isDockOpen);
   }
   if (shouldSave && appState) {
     appState.settings.dockOpen = isDockOpen;
@@ -707,6 +718,36 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('window:set-mode', (_event, mode) => applyMode(mode, true));
   ipcMain.handle('window:set-dock', (_event, open) => applyDockOpen(open, true));
+  ipcMain.on('window:resize-dock', (_event, payload) => {
+    if (!win || win.isDestroyed() || !isDockOpen) return;
+    preDockBounds = null;
+    const base = MODES[currentMode] || MODES['2x'];
+    const current = win.getBounds();
+    const wa = getWorkAreaForBounds(current);
+    const next = computeDockResizeBounds(current, base.height, payload?.height, wa, {
+      minDockHeight: MIN_DOCK_HEIGHT,
+      maxDockHeight: MAX_DOCK_HEIGHT,
+    });
+    win.setBounds({
+      x: next.x,
+      y: next.y,
+      width: next.width,
+      height: next.height,
+    });
+    if (appState) {
+      if (!appState.settings.dockHeights || typeof appState.settings.dockHeights !== 'object') {
+        appState.settings.dockHeights = { ...DOCK_HEIGHTS };
+      }
+      appState.settings.dockHeights[currentMode] = next.dockHeight;
+      appState.settings.windowPos = { x: next.x, y: next.y };
+      clearTimeout(dockResizeSaveTimer);
+      if (payload?.persist) {
+        persistState();
+      } else {
+        dockResizeSaveTimer = setTimeout(() => persistState(), 250);
+      }
+    }
+  });
   ipcMain.handle('window:get-bounds', () => (win ? win.getBounds() : { x: 0, y: 0, width: 640, height: 360 }));
   ipcMain.on('window:drag-to', (_event, pos) => {
     if (!win || win.isDestroyed()) return;

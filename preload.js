@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('platform', {
   // Window & mode controls
   setMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
   setDockOpen: (open) => ipcRenderer.invoke('window:set-dock', open),
+  resizeDock: (height, persist = false) => ipcRenderer.send('window:resize-dock', { height, persist }),
   getBounds: () => ipcRenderer.invoke('window:get-bounds'),
   dragMove: (x, y) => ipcRenderer.send('window:drag-to', { x, y }),
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),

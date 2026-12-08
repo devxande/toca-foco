@@ -40,6 +40,38 @@ function computeDockBounds(currentBounds, nextSize, workArea, options = {}) {
   return clampRectToWorkArea(cur.x, rawY, size.width, size.height, wa);
 }
 
+function computeDockResizeBounds(
+  currentBounds,
+  baseHeight,
+  desiredDockHeight,
+  workArea,
+  { minDockHeight = 110, maxDockHeight = 560 } = {}
+) {
+  const cur = currentBounds || { x: 0, y: 0, width: 640, height: 360 };
+  const wa = workArea || { x: 0, y: 0, width: 1920, height: 1080 };
+  const baseH = Math.max(1, Math.round(Number(baseHeight || cur.height || 0)));
+  const minH = Math.max(40, Math.round(Number(minDockHeight || 110)));
+  const maxH = Math.max(minH, Math.round(Number(maxDockHeight || 560)));
+
+  const y = Math.round(Number(cur.y || 0));
+  const availableDown = (wa.y + wa.height) - y - baseH;
+  const maxFit = Math.max(minH, Math.min(maxH, Math.round(availableDown)));
+  const desired = Number.isFinite(Number(desiredDockHeight)) ? Number(desiredDockHeight) : minH;
+  const dockHeight = Math.round(Math.min(Math.max(desired, minH), maxFit));
+  const totalHeight = baseH + dockHeight;
+
+  const maxX = Math.max(wa.x, wa.x + wa.width - cur.width);
+  const clampedX = Math.min(Math.max(Math.round(Number(cur.x || 0)), wa.x), maxX);
+
+  return {
+    x: clampedX,
+    y,
+    width: cur.width,
+    height: totalHeight,
+    dockHeight,
+  };
+}
+
 function buildContentSecurityPolicy({
   isPackaged = true,
   apiUrl = 'https://toca-foco-api.tocafoco.workers.dev',
@@ -89,5 +121,6 @@ function buildContentSecurityPolicy({
 module.exports = {
   isAllowedNavigationUrl,
   computeDockBounds,
+  computeDockResizeBounds,
   buildContentSecurityPolicy,
 };

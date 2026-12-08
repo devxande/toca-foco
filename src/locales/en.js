@@ -357,6 +357,7 @@ export const EN = {
   dockCopiedToast: 'Notes copied!',
   dockSavedLabel: 'Saved',
   dockCollapseTitle: 'Collapse dock',
+  dockResizeTitle: 'Drag down/up to resize height',
   dockNotesPlaceholder: 'Quick notes, study topics, today’s checklist...',
   dockChatEmptyMsg: 'Join or create a Study Room in 👥 Social to chat live right here.',
   dockOpenSocialBtn: 'Open Social',

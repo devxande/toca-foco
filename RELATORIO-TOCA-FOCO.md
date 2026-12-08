@@ -1,13 +1,13 @@
-# Toca Foco — Relatório Técnico e de Produto (`v0.3.1`)
+# Toca Foco — Relatório Técnico e de Produto (`v0.3.2`)
 
-> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). Após o Sprint 3 (`v0.2.0`) e o hardening `v0.3.0`, o patch de estabilização **v0.3.1** corrigiu revogação de sessões de convidados/ouvintes silenciosos (`room_presence` + alarm de 5 min), exclusão explícita dos arquivos criativos `.js` no `ASSET-LICENSE`, regressões no Durable Object pós-`deleteAll()`, cron em lotes de 200, CSP dinâmica, instância única e cobertura direta de testes no `StudyRoomDOHandler` (**28/28 testes automatizados** passando).
+> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). Após a estabilização `v0.3.1` validada em uso real, a versão **v0.3.2** adiciona redimensionamento vertical para baixo no Bloco de Notas (`dockHeights` por modo), suporte ao Bloco de Notas no modo `Mini` com botão dedicado e guia atualizado de assinatura Windows (**29/29 testes automatizados** passando).
 
 ---
 
 ## 1. Visão geral
 
 - **Identidade & Licença (`C5` / `C2` Opção 1):** **Toca Foco** com código-fonte sob licença MIT ([LICENSE](file:///e:/Projetos/Toca%20Foco/LICENSE)), excluindo explicitamente arte 3D, sprites, texturas, paletas e textos em [scene3d.js](file:///e:/Projetos/Toca%20Foco/src/scene3d.js), [sprites.js](file:///e:/Projetos/Toca%20Foco/src/sprites.js), [textures3d.js](file:///e:/Projetos/Toca%20Foco/src/textures3d.js), [palettes.js](file:///e:/Projetos/Toca%20Foco/src/palettes.js), `src/locales/**`, `assets/**` e `site/**` sob [ASSET-LICENSE.md](file:///e:/Projetos/Toca%20Foco/ASSET-LICENSE.md) e §7 de [terms.html](file:///e:/Projetos/Toca%20Foco/site/terms.html); 10 faixas lo-fi seguem em CC0 1.0.
-- **Idiomas:** PT-BR e EN com 100% de paridade (`359` chaves) em [pt-BR.js](file:///e:/Projetos/Toca%20Foco/src/locales/pt-BR.js) e [en.js](file:///e:/Projetos/Toca%20Foco/src/locales/en.js).
+- **Idiomas:** PT-BR e EN com 100% de paridade (`360` chaves) em [pt-BR.js](file:///e:/Projetos/Toca%20Foco/src/locales/pt-BR.js) e [en.js](file:///e:/Projetos/Toca%20Foco/src/locales/en.js).
 - **Plataforma atual:** Windows (`nsis` `Toca-Foco-Setup.exe` + `portable` `Toca-Foco-Portable.exe`), com `electron-updater` em `devxande/toca-foco` (`releaseType: "release"`) e workflows em [ci.yml](file:///e:/Projetos/Toca%20Foco/.github/workflows/ci.yml) e [release.yml](file:///e:/Projetos/Toca%20Foco/.github/workflows/release.yml).
 - **Site oficial & LGPD:** [https://toca-foco.pages.dev](https://toca-foco.pages.dev) (`/privacy.html`, `/terms.html`), com `/privacy` e `/terms` da API redirecionando (`301`) para a fonte única no site.
 
@@ -55,7 +55,15 @@
 
 ---
 
-## 5. Pendências externas restantes
-- [ ] **Validar o novo build `v0.3.1` no uso real:** conferir modos `1×`/`Mini`/Dock Notas+Chat em sala com 2 clientes, aceite de Termos (conta nova e legada), contador expansível no site e atualização diferencial via `.blockmap`.
+## 5. UX Notas/Mini & Assinatura (`v0.3.2`)
+
+- **Bloco de Notas redimensionável ([window-utils.js](file:///e:/Projetos/Toca%20Foco/src/window-utils.js), [storage.js](file:///e:/Projetos/Toca%20Foco/src/storage.js), [main.js](file:///e:/Projetos/Toca%20Foco/main.js), [renderer.js](file:///e:/Projetos/Toca%20Foco/renderer.js)):** alça inferior `#dock-resize-handle` ancora o topo e ajusta a altura para baixo dentro da área útil da tela (`[110, 560]` px), persistindo `settings.dockHeights` por escala.
+- **Notas no modo `Mini` ([index.html](file:///e:/Projetos/Toca%20Foco/index.html), [style.css](file:///e:/Projetos/Toca%20Foco/style.css)):** `#bottom-dock` passa a funcionar também em `Mini` (256 px) com botão dedicado `📝` (`#mini-dock-toggle`) no `#mini-bar`.
+- **Assinatura Digital Windows ([RELEASE-SIGNING.md](file:///e:/Projetos/Toca%20Foco/docs/RELEASE-SIGNING.md)):** documentação limpa e passo a passo do **Azure Trusted Signing** pronto para receber os secrets externos do titular.
+
+## 6. Pendências externas restantes
+- [x] **Validar a `v0.3.1` no uso real:** modos `1×`/`Mini`/Dock Notas+Chat com 2 clientes, aceite de Termos, contador expansível e `.blockmap` validados.
+- [ ] **Validar a `v0.3.2` no uso real:** conferir redimensionamento para baixo do dock e botão `📝` no modo `Mini`.
+- [ ] **Assinatura digital Windows (SmartScreen — credenciais externas):** concluir validação de identidade no Azure Trusted Signing (ou `.pfx`) e cadastrar os secrets no GitHub Actions (`devxande/toca-foco`).
 - [ ] **Assinatura digital Windows (SmartScreen):** cadastrar os secrets do **Azure Trusted Signing** (incluindo `AZURE_PUBLISHER_NAME`) ou `.pfx` em `https://github.com/devxande/toca-foco/settings/secrets/actions` após definir um único publisher.
 - [ ] **E-mail transacional real & Domínio próprio:** definir `RESEND_API_KEY` ou conectar domínio próprio no Cloudflare (`Tocafoco@gmail.com`) para envio real de e-mails de reset, rota `api.<dominio>`, backup do D1 e WAF.

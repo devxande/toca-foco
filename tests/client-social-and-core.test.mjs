@@ -25,7 +25,7 @@ import { computeStudyRoomChoreography, GUEST_STATION_META, resolveVisibleGuests 
 const require = createRequire(import.meta.url);
 const storage = require('../src/storage.js');
 const { createUpdaterController } = require('../src/updater.js');
-const { isAllowedNavigationUrl, computeDockBounds, buildContentSecurityPolicy } = require('../src/window-utils.js');
+const { isAllowedNavigationUrl, computeDockBounds, computeDockResizeBounds, buildContentSecurityPolicy } = require('../src/window-utils.js');
 
 test('locales PT-BR and EN have identical keys', () => {
   const ptKeys = Object.keys(PT_BR).sort();
@@ -447,4 +447,45 @@ test('v0.3.1 client checks: dynamic CSP, dock restoreBounds near top, and >13 me
     isFocusing: false,
   });
   assert.deepEqual(choreo0, choreo14);
+});
+
+test('v0.3.2 checks: downward dock resize anchoring, workArea clamping, and persisted dockHeights including mini', () => {
+  const wa = { x: 0, y: 0, width: 1280, height: 720 };
+
+  // 1. Expanding downward keeps top y fixed and clamps height to [minDockHeight, maxDockHeight] & workArea bottom
+  const grown = computeDockResizeBounds(
+    { x: 300, y: 100, width: 256, height: 228 },
+    48, // mini base height
+    310,
+    wa,
+    { minDockHeight: 110, maxDockHeight: 560 }
+  );
+  assert.deepEqual(grown, { x: 300, y: 100, width: 256, height: 358, dockHeight: 310 });
+
+  // Clamped below minDockHeight
+  const shrunk = computeDockResizeBounds({ x: 300, y: 100, width: 256, height: 358 }, 48, 40, wa);
+  assert.equal(shrunk.y, 100);
+  assert.equal(shrunk.dockHeight, 110);
+  assert.equal(shrunk.height, 158);
+
+  // Clamped at bottom edge of workArea (720 - 500 - 48 = 172 max fit)
+  const nearBottom = computeDockResizeBounds({ x: 300, y: 500, width: 256, height: 158 }, 48, 400, wa);
+  assert.equal(nearBottom.y, 500);
+  assert.equal(nearBottom.dockHeight, 172);
+  assert.equal(nearBottom.height, 220);
+
+  // 2. storage.deepMergeDefaults preserves & clamps per-mode dockHeights (including mini)
+  const merged = storage.deepMergeDefaults({
+    settings: {
+      mode: 'mini',
+      dockOpen: true,
+      dockHeights: { '1x': 999, '2x': 275, mini: 245 },
+    },
+  });
+  assert.equal(merged.settings.mode, 'mini');
+  assert.equal(merged.settings.dockOpen, true);
+  assert.equal(merged.settings.dockHeights['1x'], 560);
+  assert.equal(merged.settings.dockHeights['2x'], 275);
+  assert.equal(merged.settings.dockHeights['3x'], 240);
+  assert.equal(merged.settings.dockHeights.mini, 245);
 });
