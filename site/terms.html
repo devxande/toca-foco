@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Copyright (c) 2026 Toca Foco / DevXande. All rights reserved. Site copy and art: see ASSET-LICENSE.md. -->
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
@@ -8,43 +9,36 @@
     name="description"
     content="Termos de Uso do aplicativo Toca Foco, incluindo beta gratuito para Windows, licença dual (código MIT e assets reservados em ASSET-LICENSE.md), conta social opcional e suspensão por abuso no chat."
   />
-  <meta name="theme-color" content="#0b0e18" />
+  <meta name="theme-color" content="#171529" />
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="legal.css" />
+  <link rel="preload" href="fonts/pixelify-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <header class="site-header">
-    <div class="container nav-inner">
-      <a class="brand" href="index.html">
-        <img class="brand-icon" src="icon.png" alt="Ícone do Toca Foco" width="38" height="38" />
-        <span class="brand-text">
-          <span class="brand-name">Toca Foco</span>
-          <span class="brand-sub">Estudo Lo-Fi 3D</span>
-        </span>
-      </a>
+<body class="legal-page">
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
 
-      <nav class="nav-links" aria-label="Navegação legal">
-        <a class="nav-link" href="index.html">Início</a>
-        <a class="nav-link" href="privacy.html">Privacidade (LGPD)</a>
-        <a class="nav-link" href="terms.html" style="color: var(--amber);">Termos de Uso</a>
-      </nav>
-
-      <div class="nav-actions">
-        <a class="btn btn-secondary btn-sm" href="index.html">← Voltar ao site</a>
-      </div>
-    </div>
+  <header class="hud-top page-top">
+    <a class="chip brand" href="index.html">
+      <img src="icon.png" alt="" width="24" height="24" />
+      <span>Toca Foco</span>
+    </a>
+    <nav class="hud-nav legal-nav" aria-label="Navegação legal">
+      <a class="chip" href="index.html">Início</a>
+      <a class="chip" href="privacy.html">Privacidade</a>
+      <a class="chip" href="terms.html" aria-current="page">Termos</a>
+    </nav>
   </header>
 
-  <main class="container legal-main">
-    <article class="legal-card">
+  <main id="conteudo" class="legal">
+    <article>
       <a class="back-link" href="index.html">← Voltar para a página inicial</a>
       <h1>Termos de Uso — Toca Foco</h1>
       <p class="legal-meta">
         Condições gerais de uso do aplicativo desktop <strong>Toca Foco</strong> (beta gratuito para Windows) e de suas funcionalidades online opcionais
       </p>
 
-      <div class="legal-highlight">
-        Ao instalar ou utilizar o <strong>Toca Foco</strong>, você concorda com estes Termos de Uso e com a nossa <a href="privacy.html" style="text-decoration: underline;">Política de Privacidade (LGPD)</a>.
+      <div class="dialog legal-summary">
+        Ao instalar ou utilizar o <strong>Toca Foco</strong>, você concorda com estes Termos de Uso e com a nossa <a href="privacy.html">Política de Privacidade (LGPD)</a>.
       </div>
 
       <h2>1. Objeto e Funcionamento do Aplicativo</h2>
@@ -124,19 +118,14 @@
     </article>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <img src="icon.png" alt="" width="26" height="26" />
-        <span>Toca Foco • Beta gratuito para Windows para noites tranquilas de foco.</span>
-      </div>
-
-      <div class="footer-links">
-        <a href="index.html">Página Inicial</a>
-        <a href="privacy.html">Política de Privacidade (LGPD)</a>
-        <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
-      </div>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>© 2026 Toca Foco</span>
+      <a href="index.html">Início</a>
+      <a href="privacy.html">Privacidade (LGPD)</a>
+      <a href="terms.html">Termos de uso</a>
+      <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
     </div>
   </footer>
 </body>

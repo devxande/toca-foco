@@ -213,6 +213,21 @@
           "oklch(82% 0.059 38.4)",
           "oklch(95% 0.044 38.4)"
         ]
+      },
+      "deep": {
+        "role": "neutral",
+        "displayName": "Deep Night",
+        "canonical": "oklch(17.9% 0.031 287.1)",
+        "tonalRamp": [
+          "oklch(15% 0.019 287.1)",
+          "oklch(26% 0.025 287.1)",
+          "oklch(37% 0.030 287.1)",
+          "oklch(48% 0.036 287.1)",
+          "oklch(59% 0.037 287.1)",
+          "oklch(70% 0.032 287.1)",
+          "oklch(82% 0.026 287.1)",
+          "oklch(95% 0.019 287.1)"
+        ]
       }
     },
     "typographyMeta": {

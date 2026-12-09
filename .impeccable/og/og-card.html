@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Toca Foco / DevXande. All rights reserved. Source for og-card.png (1200x630); not linked from the site. -->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<link rel="stylesheet" href="styles.css" />
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  .card { position: relative; width: 1200px; height: 630px; background: var(--night); overflow: hidden; }
+  .card .room { position: absolute; width: 1180px; right: -230px; top: -40px; image-rendering: pixelated; }
+  .card .shade { background: linear-gradient(90deg, rgba(23, 21, 41, 0.97) 0, rgba(23, 21, 41, 0.92) 38%, rgba(23, 21, 41, 0) 58%); }
+  .copy { position: absolute; left: 64px; top: 58px; width: 470px; }
+  .card .logo { font-size: 7.4rem; }
+  .card .lead { margin-top: 30px; font-size: 1.75rem; line-height: 1.35; max-width: 18ch; }
+  .card .menu { margin-top: 30px; width: 440px; }
+  .card .menu-item { pointer-events: none; }
+  .url { margin-top: 18px; color: var(--cream-dim); font: 400 1.25rem/1 var(--pixel); }
+  .card .dialog { position: absolute; right: 48px; bottom: 44px; width: 430px; font: 400 1.4rem/1.4 var(--pixel); }
+  .card .dialog p { color: var(--ink); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <img class="room" src="screenshots/night.png" alt="" />
+    <div class="shade"></div>
+    <div class="copy">
+      <h1 class="logo">Toca <br />Foco</h1>
+      <p class="lead">Um timer Pomodoro com um quarto inteiro dentro.</p>
+      <div class="menu">
+        <span class="menu-item is-selected">Baixar para Windows <span class="menu-hint">grátis</span></span>
+      </div>
+      <p class="url">toca-foco.pages.dev</p>
+    </div>
+    <div class="dialog">
+      <span class="dialog-name">Dica</span>
+      <p>Aperte Focar: ele senta no computador.</p>
+    </div>
+  </div>
+</body>
+</html>

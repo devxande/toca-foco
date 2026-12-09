@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Copyright (c) 2026 Toca Foco / DevXande. All rights reserved. Site copy and art: see ASSET-LICENSE.md. -->
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
@@ -8,42 +9,35 @@
     name="description"
     content="Política de Privacidade do Toca Foco em conformidade com a LGPD (Lei nº 13.709/2018), incluindo operadores, prazos de retenção, idade mínima e exclusão via DELETE /api/me."
   />
-  <meta name="theme-color" content="#0b0e18" />
+  <meta name="theme-color" content="#171529" />
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="legal.css" />
+  <link rel="preload" href="fonts/pixelify-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <header class="site-header">
-    <div class="container nav-inner">
-      <a class="brand" href="index.html">
-        <img class="brand-icon" src="icon.png" alt="Ícone do Toca Foco" width="38" height="38" />
-        <span class="brand-text">
-          <span class="brand-name">Toca Foco</span>
-          <span class="brand-sub">Estudo Lo-Fi 3D</span>
-        </span>
-      </a>
+<body class="legal-page">
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
 
-      <nav class="nav-links" aria-label="Navegação legal">
-        <a class="nav-link" href="index.html">Início</a>
-        <a class="nav-link" href="privacy.html" style="color: var(--amber);">Privacidade (LGPD)</a>
-        <a class="nav-link" href="terms.html">Termos de Uso</a>
-      </nav>
-
-      <div class="nav-actions">
-        <a class="btn btn-secondary btn-sm" href="index.html">← Voltar ao site</a>
-      </div>
-    </div>
+  <header class="hud-top page-top">
+    <a class="chip brand" href="index.html">
+      <img src="icon.png" alt="" width="24" height="24" />
+      <span>Toca Foco</span>
+    </a>
+    <nav class="hud-nav legal-nav" aria-label="Navegação legal">
+      <a class="chip" href="index.html">Início</a>
+      <a class="chip" href="privacy.html" aria-current="page">Privacidade</a>
+      <a class="chip" href="terms.html">Termos</a>
+    </nav>
   </header>
 
-  <main class="container legal-main">
-    <article class="legal-card">
+  <main id="conteudo" class="legal">
+    <article>
       <a class="back-link" href="index.html">← Voltar para a página inicial</a>
       <h1>Política de Privacidade — LGPD</h1>
       <p class="legal-meta">
         Aplicável ao aplicativo desktop <strong>Toca Foco</strong> (beta gratuito para Windows) e aos seus recursos online opcionais • Em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018)
       </p>
 
-      <div class="legal-highlight">
+      <div class="dialog legal-summary">
         <strong>Resumo direto:</strong> Você pode usar o Toca Foco 100% offline sem criar conta, com armazenamento apenas no seu dispositivo. A Conta Social é opcional. <strong>Não vendemos dados pessoais e não utilizamos rastreadores de anúncios (ad tracking).</strong>
       </div>
 
@@ -149,19 +143,14 @@
     </article>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <img src="icon.png" alt="" width="26" height="26" />
-        <span>Toca Foco • Privacidade e transparência.</span>
-      </div>
-
-      <div class="footer-links">
-        <a href="index.html">Página Inicial</a>
-        <a href="terms.html">Termos de Uso</a>
-        <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
-      </div>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>© 2026 Toca Foco</span>
+      <a href="index.html">Início</a>
+      <a href="privacy.html">Privacidade (LGPD)</a>
+      <a href="terms.html">Termos de uso</a>
+      <a href="https://github.com/devxande/toca-foco" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="mailto:tocafoco@gmail.com">tocafoco@gmail.com</a>
     </div>
   </footer>
 </body>

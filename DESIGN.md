@@ -13,6 +13,7 @@ colors:
   select: "#ffb84d"
   select-ink: "#2a1600"
   wood: "#7a3d12"
+  deep: "#110f1f"
   mood-rainy: "#1b2636"
   mood-morning: "#f4e4a9"
   mood-sunset: "#d9947e"
@@ -47,6 +48,26 @@ typography:
   body:
     fontFamily: "Figtree, system-ui, sans-serif"
     fontSize: "1.0625rem"
+    fontWeight: 400
+    lineHeight: 1.6
+  screen:
+    fontFamily: "Pixelify Sans, Figtree, system-ui, sans-serif"
+    fontSize: "clamp(2.8rem, 7vw, 5.6rem)"
+    fontWeight: 700
+    lineHeight: 0.88
+  lead-lg:
+    fontFamily: "Figtree, system-ui, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  lead:
+    fontFamily: "Figtree, system-ui, sans-serif"
+    fontSize: "1.1875rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  small:
+    fontFamily: "Figtree, system-ui, sans-serif"
+    fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.6
   label:
@@ -159,6 +180,7 @@ A night-room palette: deep plum grounds, warm cream paper, and two ambers that m
 - **Key Face / Key Face Hover** (key-face, key-face-hover): resting and hover face of HUD keys.
 - **Paper Cream** (cream): body text on dark, the 4px border of menu and lock boxes, dialog paper, the active key face.
 - **Dim Cream** (cream-dim): secondary text on dark: hints, band leads, requirements, footer.
+- **Deep Night** (deep): the footer ground and the Mini screenshot frame; one step below Night Plum.
 
 ### Mood Grounds
 - **Rain Slate / Morning Butter / Sunset Clay** (mood-rainy, mood-morning, mood-sunset): replace Night Plum as the stage background (title screen and screenshot frames) when the visitor switches mood. They belong to the room, never to page chrome.
@@ -177,13 +199,13 @@ A night-room palette: deep plum grounds, warm cream paper, and two ambers that m
 **Character:** A chunky pixel face for the game's own voice against a friendly humanist sans for reading; the pairing says "game" without making prose hard to read.
 
 ### Hierarchy
-- **Display** (700, clamp(4.5rem, 8.4vw, 7.4rem), 0.88): the "Toca Foco" logo title, in Lamp Amber with a stepped Desk Wood drop. Closing "Continuar?" uses the same treatment at clamp(3rem, 7vw, 5.6rem).
-- **Headline** (700, clamp(2.2rem, 4.4vw, 3.6rem), 1): band titles, Lamp Amber. Compact bands (the live counter strip) step down to clamp(1.7rem, 2.8vw, 2.4rem).
+- **Display** (700, clamp(4.5rem, 8.4vw, 7.4rem), 0.88): the "Toca Foco" logo title, in Lamp Amber with a stepped Desk Wood drop. Closing "Continuar?" and the mobile logo use the same treatment at the Screen step, clamp(2.8rem, 7vw, 5.6rem) (13vw for the mobile logo).
+- **Headline** (700, clamp(2.2rem, 4.4vw, 3.6rem), 1): band titles, Lamp Amber. The "Continuar?" lock title uses it too; compact bands (the live counter strip) step down to Title.
 - **Title** (700, clamp(1.5rem, 2.2vw, 1.9rem), 1.15): headings inside dialog boxes, in ink.
-- **Menu** (400, 1.4rem, 1.1): game menu rows; FAQ questions use the same voice at 1.3rem.
-- **Numeral** (700, 2.6rem timer / 3.4rem counters, 1, tabular): timer readout and live counters, Lamp Amber.
-- **Body** (400, 1.0625rem, 1.6): Figtree for all paragraphs; lead at clamp(1.125rem, 1.4vw, 1.3rem)/1.5 max 30ch; band leads 1.15rem max 46ch; answers max 65ch.
-- **Label** (400, 1.0625rem, 1): Pixelify on HUD chips, keys (1rem), slot names (1.15rem), dialog nameplates.
+- **Menu** (400, 1.4rem, 1.1): game menu rows; FAQ questions, the hero tip and mobile menu rows use the Lead Large step (1.25rem).
+- **Numeral** (700, 2.6rem, 1, tabular): timer readout and live counters, Lamp Amber.
+- **Body** (400, 1.0625rem, 1.6): Figtree for all paragraphs; lead at clamp(1.1875rem, 1.4vw, 1.25rem)/1.5 max 30ch; band leads at Lead (1.1875rem) max 46ch; answers max 65ch; requirements, SmartScreen note, legal meta and footer at Small (0.9375rem).
+- **Label** (400, 1.0625rem, 1): Pixelify on HUD chips, keys, slot names (1.1875rem), dialog nameplates; mood keys step down to 0.875rem.
 - **Hint** (600, 0.875rem, 1.2): Figtree hint on the right of each menu row ("instalador", "40 segundos").
 
 ### Named Rules
@@ -239,12 +261,18 @@ Cream paper with a 4px ink border inside a 4px cream ring and a dropped slab. Di
 ### Cards / Containers
 - **Save Slot:** screenshot plus Pixelify name under it, Panel Plum, 3px Panel Edge border, square. Hover lifts 4px and turns the border Lamp Amber.
 - **Screenshot Frame:** 4px Panel Edge border, Frame Drop, mood stage color behind.
-- **Player Frame:** the screenshot frame's border and drop around a Panel Plum panel (padding clamp(28px, 4vw, 48px), 14px gap) instead of an image: the track title in Pixelify 700 clamp(1.6rem, 2.6vw, 2.2rem) Lamp Amber, a Dim Cream meta line (max 34ch), and a Go key (48px tall, 1.15rem) that toggles play. Pressed (`aria-pressed="true"`), the key turns Paper Cream with ink text, like an On key.
+- **Player Frame:** the screenshot frame's border and drop around a Panel Plum panel (padding clamp(28px, 4vw, 48px), 14px gap) instead of an image: the track title in Pixelify 700 at the Title step Lamp Amber, a Dim Cream meta line (max 34ch), and a Go key (48px tall, 1.1875rem) that toggles play. Pressed (`aria-pressed="true"`), the key turns Paper Cream with ink text, like an On key.
 - **Timer Panel:** Panel Plum, 3px Panel Edge border, 4px Chip Drop, 12px padding, Lamp Amber tabular numerals.
 - **Lock Box ("Continuar?"):** Panel Plum with the Game Frame over a 78% night scrim; holds a game menu.
 
 ### Navigation
 HUD chips across the top: brand chip (pixelated icon, name, Dim Cream version) left; section chips, GitHub, and language switch right. Under 1100px only the FAQ chip and language switch remain; under 420px only the language switch.
+
+### Legal pages
+Privacy and terms share `styles.css`: the same HUD chips (Início, Privacidade, Termos; the current page carries `aria-current` and a Lamp Amber border; chips never hide here and wrap under the brand on phones), a 72ch reading column, Headline title with the Desk Wood drop, Title-step section headings in Lamp Amber, Figtree body, the summary in a dialog box, and the shared footer.
+
+### Share card
+`site/og-card.png` (1200x630) is the title screen in miniature: logo, lead, one selected menu row, the URL, the night room bleeding right and a "Dica" dialog. Its source is `.impeccable/og/og-card.html`; copy it into `site/` to capture it, then remove it.
 
 ## Do's and Don'ts
 
