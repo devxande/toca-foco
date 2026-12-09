@@ -12,7 +12,8 @@
     "check:signing": "node scripts/release-sign-check.mjs",
     "icon": "node scripts/generate-icon.mjs",
     "dist:win": "electron-builder --win",
-    "dist:win:publish": "electron-builder --win --publish always"
+    "dist:win:publish": "electron-builder --win --publish always",
+    "site:room": "node scripts/sync-site-room.mjs"
   },
   "build": {
     "appId": "com.tocafoco.app",
