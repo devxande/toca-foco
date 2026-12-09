@@ -206,7 +206,7 @@ A night-room palette: deep plum grounds, warm cream paper, and two ambers that m
 - **Numeral** (700, 2.6rem, 1, tabular): timer readout and live counters, Lamp Amber.
 - **Body** (400, 1.0625rem, 1.6): Figtree for all paragraphs; lead at clamp(1.1875rem, 1.4vw, 1.25rem)/1.5 max 30ch; band leads at Lead (1.1875rem) max 46ch; answers max 65ch; requirements, SmartScreen note, legal meta and footer at Small (0.9375rem).
 - **Label** (400, 1.0625rem, 1): Pixelify on HUD chips, keys, slot names (1.1875rem), dialog nameplates; mood keys step down to 0.875rem.
-- **Hint** (600, 0.875rem, 1.2): Figtree hint on the right of each menu row ("instalador", "40 segundos").
+- **Hint** (600, 0.875rem, 1.2): Figtree hint on the right of each menu row ("instalador", "25 segundos").
 
 ### Named Rules
 **The Two Voices Rule.** If the game would draw it (title, menu, key, chip, nameplate, question, numeral), it is Pixelify Sans. If a person reads it as a sentence, it is Figtree. The hero tip dialog is the one place sentences speak in Pixelify, because it is the game talking.

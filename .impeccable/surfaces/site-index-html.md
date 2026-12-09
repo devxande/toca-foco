@@ -15,7 +15,7 @@ THESIS: The page is the game's title screen: the room is already running when yo
 
 OWN-WORLD: Night plum ground (#171529, the scene's own night bg), panel plum #2b2238 with 4px cream (#f6e9cf) pixel borders and a hard 2-layer frame, amber #ffd27a title with a stepped wood-brown drop, selection bar amber #ffb84d. Pixelify Sans for title, menus, HUD chips, dialog names; Figtree for reading text. No rounded cards, no glow halos.
 
-STORY: In one viewport the visitor sees the room, reads what it is, and has Baixar selected in the menu. Pressing Focar makes the avatar walk to the desk. After 40s the demo pauses behind a "Continuar?" screen that offers the download. Below: save-slot moods, the room's features as dialog scenes with real screenshots, live counter, FAQ as dialog boxes, closing "Continuar?" menu.
+STORY: In one viewport the visitor sees the room, reads what it is, and has Baixar selected in the menu. Pressing Focar makes the avatar walk to the desk. After 25s the demo pauses behind a "Continuar?" screen that offers the download. Below: save-slot moods, the room's features as dialog scenes with real screenshots, live counter, FAQ as dialog boxes, closing "Continuar?" menu.
 
 FIRST VIEWPORT: Full-bleed room (canvas over poster screenshot) anchored right; left 40% shaded plum. Top HUD chips: brand+version left, nav+lang right. Title "Toca Foco" in Pixelify ~118px top-left, lead paragraph under it, then the game menu box (Baixar para Windows selected, Versão portátil, Testar o quarto). Right-top: HUD timer 25:00 with Focar and Pixel/3D tabs; bottom-right dialog box with the hint. Primary action = selected menu row.
 

@@ -14,7 +14,7 @@
     "https://github.com/devxande/toca-foco/releases/latest/download/Toca-Foco-Portable.exe";
   const COMMUNITY_STATS_API = "https://toca-foco-api.tocafoco.workers.dev/api/stats/community";
   const SITE_URL = "https://toca-foco.pages.dev";
-  const DEMO_SECONDS = 40;
+  const DEMO_SECONDS = 25;
 
   const POSTERS = {
     night: "screenshots/night.png",
@@ -40,7 +40,7 @@
       "menu.remind": "Me lembre no PC",
       "menu.remindHint": "é só para Windows",
       "menu.try": "Testar o quarto aqui",
-      "menu.tryHint": "40 segundos",
+      "menu.tryHint": "25 segundos",
       "download.req": "Windows 10 ou 11, 64 bits, uns 150 MB. Não precisa de conta e funciona offline.",
       "download.notes": "Notas da versão",
       "download.ready": "Notas da {version}",
@@ -135,7 +135,7 @@
       "menu.remind": "Remind me on my PC",
       "menu.remindHint": "Windows only",
       "menu.try": "Try the room here",
-      "menu.tryHint": "40 seconds",
+      "menu.tryHint": "25 seconds",
       "download.req": "Windows 10 or 11, 64-bit, about 150 MB. No account needed, works offline.",
       "download.notes": "Release notes",
       "download.ready": "{version} release notes",
