@@ -52,6 +52,7 @@ export class StudyRoomDOHandler {
     this.ctx = ctx;
     this.env = env;
     this.WebSocketPairImpl = WebSocketPairImpl;
+    this.purged = false;
     this.core = new StudyRoomCore({
       sql: ctx.storage.sql,
       getSockets: () => ctx.getWebSockets(),
@@ -147,11 +148,13 @@ export class StudyRoomDOHandler {
       const url = new URL(request.url);
       const msgMatch = url.pathname.match(/^\/internal\/message\/([^/]+)$/);
       if (request.method === 'GET' && msgMatch) {
+        if (this.purged) return Response.json({ message: null });
         return Response.json({ message: this.core.getMessageById(decodeURIComponent(msgMatch[1])) });
       }
 
       const kickMatch = url.pathname.match(/^\/internal\/kick\/([^/]+)$/);
       if (request.method === 'POST' && kickMatch) {
+        if (this.purged) return Response.json({ ok: true, kicked: 0 });
         const targetUserId = decodeURIComponent(kickMatch[1]);
         let kicked = 0;
         for (const sock of this.ctx.getWebSockets() || []) {
@@ -213,8 +216,12 @@ export class StudyRoomDOHandler {
         }
 
         await this.ctx.storage.deleteAll();
-        this.core.ensureSchema();
+        this.purged = true;
         return Response.json({ ok: true });
+      }
+
+      if (this.purged) {
+        return Response.json({ host: null, pomo: null, members: [] });
       }
 
       return Response.json({
@@ -222,6 +229,11 @@ export class StudyRoomDOHandler {
         pomo: this.core.getPomoState(),
         members: this.core.getMembers(),
       });
+    }
+
+    if (this.purged) {
+      this.purged = false;
+      this.core.ensureSchema();
     }
 
     const roomCode = request.headers.get('X-Room-Code') || '';
@@ -331,7 +343,20 @@ export class StudyRoomDOHandler {
         // Ignore already-closed socket
       }
       const member = getSocketAttachment(ws);
-      await this.removeRoomPresence(member?.userId, member?.roomCode);
+      const stillConnected = Boolean(
+        member?.userId &&
+        (this.ctx.getWebSockets() || []).some((sock) => {
+          if (sock === ws || !isOpenSocket(sock)) return false;
+          const att = getSocketAttachment(sock);
+          return Boolean(att && att.userId === member.userId);
+        })
+      );
+      if (!stillConnected) {
+        await this.removeRoomPresence(member?.userId, member?.roomCode);
+      }
+      if (this.purged) {
+        return;
+      }
       this.core.ensureSchema();
       this.core.broadcastPresence(ws);
       await this.core.scheduleNextAlarm();
@@ -349,8 +374,15 @@ export class StudyRoomDOHandler {
   }
 
   async alarm(nowMs = Date.now()) {
+    if (this.purged && (this.ctx.getWebSockets() || []).length === 0) {
+      return;
+    }
     await this.revalidateConnectedSockets(nowMs);
-    await this.core.onAlarm(nowMs);
+    const res = await this.core.onAlarm(nowMs);
+    if (res && res.purged) {
+      this.purged = true;
+      return;
+    }
     await this.core.scheduleNextAlarm(nowMs);
   }
 }

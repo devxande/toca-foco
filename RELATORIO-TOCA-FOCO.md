@@ -1,6 +1,6 @@
-# Toca Foco — Relatório Técnico e de Produto (`v0.3.2`)
+# Toca Foco — Relatório Técnico e de Produto (`v0.3.3`)
 
-> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). Após a estabilização `v0.3.1` validada em uso real, a versão **v0.3.2** adiciona redimensionamento vertical para baixo no Bloco de Notas (`dockHeights` por modo), suporte ao Bloco de Notas no modo `Mini` com botão dedicado e guia atualizado de assinatura Windows (**29/29 testes automatizados** passando).
+> **Resumo executivo:** O **Toca Foco** é um app desktop Windows que combina um **quarto 3D isométrico em pixel-art vivo**, **música lo-fi + mixer de ambiente**, **Pomodoro**, **economia/companheiros sem punição**, **bloco de notas e chat acopláveis** e **recursos sociais em tempo real** (visita 3D a quartos de amigos e Salas de Estudo compartilhadas). Após a `v0.3.2`, a versão **v0.3.3** corrige os dois apontamentos Altos e os Médios da auditoria (crescimento híbrido do dock no canto inferior direito, término definitivo de salas vazias no Durable Object sem alarme zumbi, arraste limitado à área útil, teto de dock em telas baixas, proteção de `room_presence` em troca `4000`, `rAF` + teclado/ARIA no resize e comparação de `termsVersion` no cliente), com **31/31 testes automatizados** passando.
 
 ---
 
@@ -57,13 +57,13 @@
 
 ## 5. UX Notas/Mini & Assinatura (`v0.3.2`)
 
-- **Bloco de Notas redimensionável ([window-utils.js](file:///e:/Projetos/Toca%20Foco/src/window-utils.js), [storage.js](file:///e:/Projetos/Toca%20Foco/src/storage.js), [main.js](file:///e:/Projetos/Toca%20Foco/main.js), [renderer.js](file:///e:/Projetos/Toca%20Foco/renderer.js)):** alça inferior `#dock-resize-handle` ancora o topo e ajusta a altura para baixo dentro da área útil da tela (`[110, 560]` px), persistindo `settings.dockHeights` por escala.
-- **Notas no modo `Mini` ([index.html](file:///e:/Projetos/Toca%20Foco/index.html), [style.css](file:///e:/Projetos/Toca%20Foco/style.css)):** `#bottom-dock` passa a funcionar também em `Mini` (256 px) com botão dedicado `📝` (`#mini-dock-toggle`) no `#mini-bar`.
+- **Bloco de Notas redimensionável & `Mini` (`v0.3.2` + `v0.3.3`):** alça inferior `#dock-resize-handle` (`rAF`, altura inicial sincronizada via `window:get-bounds`, setas do teclado e `aria-valuenow`), `computeDockResizeBounds` híbrido (cresce para baixo com folga e empurra `y` para cima ao encostar no rodapé da tela), teto por monitor em `1366×768`, `window:drag-to` contido no `workArea` e suporte completo no modo `Mini` (`#mini-dock-toggle` + `overflow-wrap: anywhere`).
+- **Durable Object & LGPD (`v0.3.3`):** salas vazias executam `deleteAlarm()` + `deleteAll()` sem recriar tabelas nem reagendar alarmes eternos (`this.purged = true`), `_handleDisconnect` preserva `room_presence` durante troca `4000 'replaced'`, e o cliente verifica `termsVersion !== requiredTermsVersion` (**31/31 testes** passando).
 - **Assinatura Digital Windows ([RELEASE-SIGNING.md](file:///e:/Projetos/Toca%20Foco/docs/RELEASE-SIGNING.md)):** documentação limpa e passo a passo do **Azure Trusted Signing** pronto para receber os secrets externos do titular.
 
 ## 6. Pendências externas restantes
 - [x] **Validar a `v0.3.1` no uso real:** modos `1×`/`Mini`/Dock Notas+Chat com 2 clientes, aceite de Termos, contador expansível e `.blockmap` validados.
-- [ ] **Validar a `v0.3.2` no uso real:** conferir redimensionamento para baixo do dock e botão `📝` no modo `Mini`.
+- [ ] **Validar a `v0.3.3` no uso real:** conferir redimensionamento do dock no canto inferior direito e botão `📝` no modo `Mini`.
 - [ ] **Assinatura digital Windows (SmartScreen — credenciais externas):** concluir validação de identidade no Azure Trusted Signing (ou `.pfx`) e cadastrar os secrets no GitHub Actions (`devxande/toca-foco`).
 - [ ] **Assinatura digital Windows (SmartScreen):** cadastrar os secrets do **Azure Trusted Signing** (incluindo `AZURE_PUBLISHER_NAME`) ou `.pfx` em `https://github.com/devxande/toca-foco/settings/secrets/actions` após definir um único publisher.
 - [ ] **E-mail transacional real & Domínio próprio:** definir `RESEND_API_KEY` ou conectar domínio próprio no Cloudflare (`Tocafoco@gmail.com`) para envio real de e-mails de reset, rota `api.<dominio>`, backup do D1 e WAF.

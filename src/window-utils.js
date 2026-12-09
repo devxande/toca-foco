@@ -53,12 +53,18 @@ function computeDockResizeBounds(
   const minH = Math.max(40, Math.round(Number(minDockHeight || 110)));
   const maxH = Math.max(minH, Math.round(Number(maxDockHeight || 560)));
 
-  const y = Math.round(Number(cur.y || 0));
-  const availableDown = (wa.y + wa.height) - y - baseH;
-  const maxFit = Math.max(minH, Math.min(maxH, Math.round(availableDown)));
-  const desired = Number.isFinite(Number(desiredDockHeight)) ? Number(desiredDockHeight) : minH;
-  const dockHeight = Math.round(Math.min(Math.max(desired, minH), maxFit));
+  const maxScreenDock = Math.max(0, Math.round(wa.height - baseH));
+  const effectiveMin = Math.min(minH, maxScreenDock);
+  const effectiveMax = Math.max(effectiveMin, Math.min(maxH, maxScreenDock));
+
+  const desired = Number.isFinite(Number(desiredDockHeight)) ? Number(desiredDockHeight) : effectiveMin;
+  const dockHeight = Math.round(Math.min(Math.max(desired, effectiveMin), effectiveMax));
   const totalHeight = baseH + dockHeight;
+
+  // Expand downward from current y when space exists; push y upward cleanly at bottom edge (e.g. default bottom-right corner)
+  const rawY = Math.max(wa.y, Math.round(Number(cur.y || 0)));
+  const maxY = Math.max(wa.y, wa.y + wa.height - totalHeight);
+  const y = Math.min(rawY, maxY);
 
   const maxX = Math.max(wa.x, wa.x + wa.width - cur.width);
   const clampedX = Math.min(Math.max(Math.round(Number(cur.x || 0)), wa.x), maxX);

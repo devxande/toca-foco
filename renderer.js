@@ -1451,7 +1451,14 @@ function renderSocialUI() {
     btnCopyFriendCode.textContent = sc.user.friendCode || 'TOCA-0000';
   }
   if (socialLegacyTermsBanner) {
-    const needsLegacyTerms = Boolean(loggedIn && sc.user && sc.user.termsAccepted === false);
+    const needsLegacyTerms = Boolean(
+      loggedIn &&
+      sc.user &&
+      (
+        sc.user.termsAccepted === false ||
+        (sc.user.requiredTermsVersion && sc.user.termsVersion !== sc.user.requiredTermsVersion)
+      )
+    );
     socialLegacyTermsBanner.classList.toggle('hidden', !needsLegacyTerms);
   }
 
@@ -2656,7 +2663,11 @@ if (btnLegacyTermsAccept) {
       showToast(mapSocialError(res.error));
       return;
     }
-    const nextUser = res.data?.user || { ...(sc.user || {}), termsAccepted: true };
+    const nextUser = res.data?.user || {
+      ...(sc.user || {}),
+      termsAccepted: true,
+      termsVersion: res.data?.termsVersion || sc.user?.requiredTermsVersion || '2026-12',
+    };
     if (chkLegacyTerms) chkLegacyTerms.checked = false;
     await updateSocialState({ user: nextUser });
     showToast(t('socialLegacyTermsSaved'));
@@ -2917,31 +2928,62 @@ if (btnMiniDockToggle) {
 }
 
 if (dockResizeHandle && bottomDock) {
+  const BASE_HEIGHT_BY_MODE = { '1x': 180, '2x': 360, '3x': 540, mini: 48 };
   let resizingDock = false;
   let resizeStartY = 0;
   let resizeStartH = 0;
-  let lastDesiredDockH = 0;
+  let lastDesiredDockH = 210;
+  let pendingResizeRaf = null;
 
-  dockResizeHandle.addEventListener('pointerdown', (e) => {
+  const getCurrentDockHeight = async () => {
+    const baseH = BASE_HEIGHT_BY_MODE[currentMode] || 360;
+    try {
+      const bounds = await platform.getBounds();
+      if (bounds && Number.isFinite(Number(bounds.height))) {
+        const diff = Math.round(Number(bounds.height) - baseH);
+        if (diff > 40) return diff;
+      }
+    } catch {
+      // Fallback to DOM height below
+    }
+    return Math.round(bottomDock.getBoundingClientRect().height) || 210;
+  };
+
+  const clampDockUiHeight = (val) => Math.max(110, Math.min(560, Math.round(Number(val) || 210)));
+
+  dockResizeHandle.addEventListener('pointerdown', async (e) => {
     if (e.button !== 0 || !isDockOpen) return;
     resizingDock = true;
     resizeStartY = e.screenY;
-    resizeStartH = Math.round(bottomDock.getBoundingClientRect().height);
-    lastDesiredDockH = resizeStartH;
     dockResizeHandle.classList.add('resizing');
     dockResizeHandle.setPointerCapture(e.pointerId);
     e.preventDefault();
+    resizeStartH = await getCurrentDockHeight();
+    lastDesiredDockH = clampDockUiHeight(resizeStartH + (e.screenY - resizeStartY));
+    dockResizeHandle.setAttribute('aria-valuenow', String(lastDesiredDockH));
   });
 
   dockResizeHandle.addEventListener('pointermove', (e) => {
     if (!resizingDock) return;
-    lastDesiredDockH = Math.round(resizeStartH + (e.screenY - resizeStartY));
-    platform.resizeDock(lastDesiredDockH, false);
+    lastDesiredDockH = clampDockUiHeight(resizeStartH + (e.screenY - resizeStartY));
+    dockResizeHandle.setAttribute('aria-valuenow', String(lastDesiredDockH));
+    if (pendingResizeRaf === null) {
+      pendingResizeRaf = requestAnimationFrame(() => {
+        pendingResizeRaf = null;
+        if (resizingDock) {
+          platform.resizeDock(lastDesiredDockH, false);
+        }
+      });
+    }
   });
 
   const endDockResize = (e) => {
     if (!resizingDock) return;
     resizingDock = false;
+    if (pendingResizeRaf !== null) {
+      cancelAnimationFrame(pendingResizeRaf);
+      pendingResizeRaf = null;
+    }
     dockResizeHandle.classList.remove('resizing');
     if (dockResizeHandle.hasPointerCapture(e.pointerId)) {
       dockResizeHandle.releasePointerCapture(e.pointerId);
@@ -2951,6 +2993,16 @@ if (dockResizeHandle && bottomDock) {
 
   dockResizeHandle.addEventListener('pointerup', endDockResize);
   dockResizeHandle.addEventListener('pointercancel', endDockResize);
+  dockResizeHandle.addEventListener('keydown', async (e) => {
+    if (!isDockOpen) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const cur = await getCurrentDockHeight();
+    const next = clampDockUiHeight(cur + (e.key === 'ArrowDown' ? 20 : -20));
+    lastDesiredDockH = next;
+    dockResizeHandle.setAttribute('aria-valuenow', String(next));
+    platform.resizeDock(next, true);
+  });
 }
 
 if (btnDockCollapse) {

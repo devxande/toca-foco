@@ -508,7 +508,7 @@ export class StudyRoomCore {
     if (row.running) {
       if (Number(row.target_end_ms) > nowMs + 1000) {
         await this.scheduleNextAlarm(nowMs);
-        return;
+        return { purged: false };
       }
 
       const completedPhase = row.phase === 'shortBreak' ? 'shortBreak' : 'focus';
@@ -543,17 +543,20 @@ export class StudyRoomCore {
         message: sysMsg,
       });
       await this.scheduleNextAlarm(nowMs);
-      return;
+      return { purged: false };
     }
 
     if (this.getMembers().length === 0 && (nowMs - Number(row.updated_at || 0)) >= IDLE_ROOM_PURGE_MS - 1000) {
+      if (typeof this.deleteAlarm === 'function') {
+        await this.deleteAlarm();
+      }
       if (typeof this.deleteAll === 'function') {
         await this.deleteAll();
       }
-      this.ensureSchema();
-      return;
+      return { purged: true };
     }
 
     await this.scheduleNextAlarm(nowMs);
+    return { purged: false };
   }
 }

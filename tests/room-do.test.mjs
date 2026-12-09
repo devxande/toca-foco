@@ -193,7 +193,7 @@ test('StudyRoomDOHandler enforces 1 socket per user (4000) and 50-member cap (40
 
 test('StudyRoomDOHandler handles /internal/purge active 409 guard and A1 post-deleteAll() lifecycle cleanly', async () => {
   const mockD1 = makeMockD1(new Map([['u-host', { id: 'u-host', token_version: 0, suspended_at: null }]]));
-  const { handler, sockets, connectUser } = createFakeDoHarness(mockD1);
+  const { sqliteDb, handler, sockets, connectUser } = createFakeDoHarness(mockD1);
 
   const hostSock = await connectUser({ userId: 'u-host', nickname: 'Host' });
   assert.equal(sockets.size, 1);
@@ -203,7 +203,7 @@ test('StudyRoomDOHandler handles /internal/purge active 409 guard and A1 post-de
   assert.equal(refuseRes.status, 409);
   assert.equal(sockets.size, 1);
 
-  // Forced purge closes sockets (4003), drops tables via deleteAll(), AND recreates schema via ensureSchema()
+  // Forced purge closes sockets (4003), drops tables via deleteAll(), and stops rescheduling (true purge)
   const purgeRes = await handler.fetch(
     new Request('https://do.internal/internal/purge?force=1&roomCode=SALA-DOTEST1', { method: 'POST' })
   );
@@ -211,11 +211,17 @@ test('StudyRoomDOHandler handles /internal/purge active 409 guard and A1 post-de
   assert.equal(hostSock.closed.code, 4003);
   assert.equal(hostSock.closed.reason, 'room_deleted');
   assert.ok(mockD1.deletedPresence.some((args) => args[0] === 'SALA-DOTEST1'));
+  assert.equal(handler.purged, true);
 
-  // Subsequent webSocketClose and fresh join on same live DO instance MUST NOT throw no such table: room_state
+  // Trailing webSocketClose after purge does NOT recreate SQLite tables or re-arm alarms
   await handler.webSocketClose(hostSock);
+  const tablesAfterPurge = sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+  assert.equal(tablesAfterPurge.length, 0);
+
+  // Fresh WS join on same live DO instance re-initializes schema cleanly
   const rejoined = await connectUser({ userId: 'u-host', nickname: 'HostRejoined' });
   assert.ok(rejoined);
+  assert.equal(handler.purged, false);
   assert.equal(handler.core.getMembers().length, 1);
 });
 
@@ -281,4 +287,40 @@ test('StudyRoomDOHandler enforces C1 silent-listener periodic alarm revalidation
   await handler.webSocketMessage(chatSock, JSON.stringify({ type: 'chat', text: 'Tentativa suspensa' }));
   assert.equal(chatSock.closed.code, 4002);
   assert.equal(handler.core.getMessages().some((m) => m.text === 'Tentativa suspensa'), false);
+});
+
+test('StudyRoomDOHandler v0.3.3 fixes: idle onAlarm terminates cleanly without zombie alarm/tables & 4000 replace preserves room_presence', async () => {
+  const userRows = new Map([
+    ['u-1', { id: 'u-1', token_version: 0, suspended_at: null }],
+  ]);
+  const mockD1 = makeMockD1(userRows);
+  const { sqliteDb, handler, getAlarmTs, connectUser } = createFakeDoHarness(mockD1);
+
+  const sockOld = await connectUser({ userId: 'u-1', nickname: 'UserOne', roomCode: 'SALA-DOTEST1' });
+  mockD1.deletedPresence.length = 0;
+
+  // Replacing with sockNew triggers close(4000) on sockOld; trailing webSocketClose(sockOld) MUST NOT delete room_presence
+  const sockNew = await connectUser({ userId: 'u-1', nickname: 'UserOne', roomCode: 'SALA-DOTEST1' });
+  assert.equal(sockOld.closed.code, 4000);
+  await handler.webSocketClose(sockOld);
+  assert.equal(mockD1.deletedPresence.length, 0);
+
+  // Disconnect remaining socket -> room_presence IS deleted and 30d idle alarm is scheduled
+  await handler.webSocketClose(sockNew);
+  assert.equal(mockD1.deletedPresence.length, 1);
+  const idleAlarmTs = getAlarmTs();
+  assert.ok(idleAlarmTs > Date.now() + 29 * 86_400_000);
+
+  // Idle alarm fires 30+ days later -> deletes storage, leaves ZERO SQLite tables and ZERO pending alarms!
+  await handler.alarm(idleAlarmTs + 2000);
+  assert.equal(handler.purged, true);
+  assert.equal(getAlarmTs(), null);
+  const remainingTables = sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+  assert.equal(remainingTables.length, 0);
+
+  // New connection on the recycled room re-initializes schema cleanly
+  const sockFresh = await connectUser({ userId: 'u-1', nickname: 'UserOne', roomCode: 'SALA-DOTEST1' });
+  assert.ok(sockFresh);
+  assert.equal(handler.purged, false);
+  assert.ok(sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='room_state'").get());
 });

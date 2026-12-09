@@ -468,11 +468,12 @@ test('v0.3.2 checks: downward dock resize anchoring, workArea clamping, and pers
   assert.equal(shrunk.dockHeight, 110);
   assert.equal(shrunk.height, 158);
 
-  // Clamped at bottom edge of workArea (720 - 500 - 48 = 172 max fit)
+  // Expanding near bottom edge pushes y upward smoothly instead of getting trapped
   const nearBottom = computeDockResizeBounds({ x: 300, y: 500, width: 256, height: 158 }, 48, 400, wa);
-  assert.equal(nearBottom.y, 500);
-  assert.equal(nearBottom.dockHeight, 172);
-  assert.equal(nearBottom.height, 220);
+  assert.equal(nearBottom.dockHeight, 400);
+  assert.equal(nearBottom.height, 448);
+  assert.equal(nearBottom.y, 720 - 448);
+  assert.equal(nearBottom.y + nearBottom.height, 720);
 
   // 2. storage.deepMergeDefaults preserves & clamps per-mode dockHeights (including mini)
   const merged = storage.deepMergeDefaults({
@@ -488,4 +489,26 @@ test('v0.3.2 checks: downward dock resize anchoring, workArea clamping, and pers
   assert.equal(merged.settings.dockHeights['2x'], 275);
   assert.equal(merged.settings.dockHeights['3x'], 240);
   assert.equal(merged.settings.dockHeights.mini, 245);
+});
+
+test('v0.3.3 checks: hybrid dock resize in bottom-right corner and 1366x768 3x short-screen cap', () => {
+  // 1080p workArea (height 1040): default bottom-right 2x + 210px dock has y = 1040 - 28 - 570 = 442
+  const wa1080 = { x: 0, y: 0, width: 1920, height: 1040 };
+  const grownFromCorner = computeDockResizeBounds(
+    { x: 1252, y: 442, width: 640, height: 570 },
+    360,
+    450,
+    wa1080
+  );
+  assert.equal(grownFromCorner.dockHeight, 450);
+  assert.equal(grownFromCorner.height, 810);
+  assert.equal(grownFromCorner.y, 1040 - 810);
+  assert.equal(grownFromCorner.y + grownFromCorner.height, 1040);
+
+  // Short 1366x768 workArea (height 728): 3x base (540) caps dock height cleanly at 728 - 540 = 188px
+  const wa768 = { x: 0, y: 0, width: 1366, height: 728 };
+  const short3x = computeDockResizeBounds({ x: 200, y: 100, width: 960, height: 700 }, 540, 240, wa768);
+  assert.equal(short3x.dockHeight, 188);
+  assert.equal(short3x.height, 728);
+  assert.equal(short3x.y, 0);
 });

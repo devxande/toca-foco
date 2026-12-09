@@ -333,9 +333,12 @@ function getDockHeightForMode(mode = currentMode) {
   return Math.max(MIN_DOCK_HEIGHT, Math.min(MAX_DOCK_HEIGHT, Math.round(Number(raw))));
 }
 
-function getWindowSize(mode = currentMode, dockOpen = isDockOpen) {
+function getWindowSize(mode = currentMode, dockOpen = isDockOpen, workArea = null) {
   const base = MODES[mode] || MODES['2x'];
-  const dockH = dockOpen ? getDockHeightForMode(mode) : 0;
+  let dockH = dockOpen ? getDockHeightForMode(mode) : 0;
+  if (dockH > 0 && workArea && Number.isFinite(Number(workArea.height))) {
+    dockH = Math.max(0, Math.min(dockH, Math.round(Number(workArea.height) - base.height)));
+  }
   return { width: base.width, height: base.height + dockH };
 }
 
@@ -343,8 +346,9 @@ function applyMode(mode, shouldSave = true) {
   if (!win || !MODES[mode]) return currentMode;
   preDockBounds = null;
   currentMode = mode;
-  const size = getWindowSize(mode, isDockOpen);
   const current = win.getBounds();
+  const wa = getWorkAreaForBounds(current);
+  const size = getWindowSize(mode, isDockOpen, wa);
   const next = clampBoundsToWorkArea({
     x: current.x,
     y: current.y,
@@ -373,7 +377,7 @@ function applyDockOpen(open, shouldSave = true) {
     if (nextOpen && !wasOpen) {
       preDockBounds = current;
     }
-    const size = getWindowSize(currentMode, nextOpen);
+    const size = getWindowSize(currentMode, nextOpen, wa);
     const restoreBounds = !nextOpen && wasOpen ? preDockBounds : null;
     next = computeDockBounds(current, size, wa, { restoreBounds });
     if (!nextOpen && wasOpen) {
@@ -493,8 +497,8 @@ function createWindow(captureDir) {
   isDockOpen = captureDir ? false : Boolean(appState && appState.settings.dockOpen);
   isPinned = appState ? Boolean(appState.settings.pinned) : true;
 
-  const initialSize = getWindowSize(currentMode, isDockOpen);
   const primaryWa = screen.getPrimaryDisplay().workArea;
+  const initialSize = getWindowSize(currentMode, isDockOpen, primaryWa);
   const fallbackX = Math.round(primaryWa.x + primaryWa.width - initialSize.width - 28);
   const fallbackY = Math.round(primaryWa.y + primaryWa.height - initialSize.height - 28);
 
@@ -752,17 +756,18 @@ app.whenReady().then(async () => {
   ipcMain.on('window:drag-to', (_event, pos) => {
     if (!win || win.isDestroyed()) return;
     preDockBounds = null;
-    const size = getWindowSize(currentMode, isDockOpen);
-    const nextX = Math.round(pos.x);
-    const nextY = Math.round(pos.y);
-    win.setBounds({
-      x: nextX,
-      y: nextY,
+    const current = win.getBounds();
+    const wa = getWorkAreaForBounds(current);
+    const size = getWindowSize(currentMode, isDockOpen, wa);
+    const next = clampBoundsToWorkArea({
+      x: Math.round(pos.x),
+      y: Math.round(pos.y),
       width: size.width,
       height: size.height,
     });
+    win.setBounds(next);
     if (appState) {
-      appState.settings.windowPos = { x: nextX, y: nextY };
+      appState.settings.windowPos = { x: next.x, y: next.y };
       clearTimeout(dragSaveTimer);
       dragSaveTimer = setTimeout(() => persistState(), 350);
     }

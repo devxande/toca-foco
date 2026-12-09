@@ -1443,6 +1443,7 @@ body.high-contrast *:focus-visible {
   font-size: 9.5px;
   line-height: 1.3;
   color: #f6efe9;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1694,6 +1695,7 @@ body.high-contrast .social-terms-field {
 .social-chat-text {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .social-chat-actions {
@@ -1971,6 +1973,8 @@ body.high-contrast .social-terms-field {
   padding: 7px 9px;
   outline: none;
   user-select: text;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 #dock-notes-input:focus {
@@ -2047,11 +2051,14 @@ body.mode-mini #dock-notes-input {
 }
 
 .dock-resize-handle:hover,
+.dock-resize-handle:focus-visible,
 .dock-resize-handle.resizing {
-  background: rgba(245, 185, 113, 0.1);
+  background: rgba(245, 185, 113, 0.12);
+  outline: none;
 }
 
 .dock-resize-handle:hover::after,
+.dock-resize-handle:focus-visible::after,
 .dock-resize-handle.resizing::after {
   width: 44px;
   background: #ffb85c;
